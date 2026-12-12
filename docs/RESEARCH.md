@@ -201,16 +201,23 @@ below a `confirmed` claim with three.
 
 ## 10. Register footer
 
+Counted, not estimated — `grep -c` over the tables above:
+
 | Status | Rows |
 |---|---|
-| `confirmed` | 24 |
-| `limited` | 5 |
-| `inference` | 4 |
-| `corrected` | 1 |
-| `conflicted` | 1 |
-| `not verified` | 5 |
+| `confirmed` | 39 |
+| `limited` | 4 |
+| `inference` | 2 |
+| `corrected` | 0 |
+| `conflicted` | 0 |
+| `not verified` | 4 |
 | `rejected` | 0 |
+| **total** | **49** |
+
+An earlier draft of this footer carried hand-written counts that disagreed with the
+tables. `corrected` on this file itself; the correction is recorded rather than quietly
+applied, because that is exactly the failure this register exists to catch.
 
 Sort key: independence → tier → recency → decision-relevance, fixed before gathering
 (recorded at the top of this file). Gate 1 (source plan) and Gate 2 (this register) were
-both produced in the same session that installed the skill.
+produced in the session that installed the skill.
