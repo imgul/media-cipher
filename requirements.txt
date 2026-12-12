@@ -1,0 +1,10 @@
+# Embedding and analysis
+pillow>=10.0        # PNG/GIF/JPEG I/O, PSNR, chi-square
+numpy>=1.24         # fast keyed shuffle, vectorised analysis
+
+# Optional: selects AES-256-GCM as the AEAD. Without it the stdlib
+# HMAC-SHA256 CTR + tag construction is used (same interface, authenticates).
+cryptography>=42.0
+
+# Tests
+pytest>=7.4

@@ -1,1 +1,114 @@
 # media-cipher
+
+Hide an encrypted message inside ordinary media — PNG, WAV, GIF, PDF, MP4 and any
+container — with a working toolbox, a test suite, and a claim-level research register
+that says plainly what each method survives and what it does not.
+
+```bash
+python3 -m mediacipher hide photo.png  -m secret.txt -p "pass phrase" -o out.png
+python3 -m mediacipher show out.png    -p "pass phrase" -o recovered.txt
+python3 -m mediacipher capacity photo.png     # how much fits
+python3 -m mediacipher probe clip.mp4         # where a payload could hide
+python3 -m mediacipher bench                  # reproduce every number in the docs
+```
+
+Two halves:
+
+- **[`docs/RESEARCH.md`](docs/RESEARCH.md)** — the deep research. Techniques per medium,
+  measured capacities, survival under re-encoding, what forensic triage sees, the
+  square-root law of capacity, and the crypto layer. Every claim carries one of seven
+  statuses (`confirmed`, `limited`, `inference`, `corrected`, `conflicted`,
+  `not verified`, `rejected`), produced with the [scry](https://github.com/imgul/scry)
+  skill installed at `.claude/skills/scry` and `.agents/skills/scry`.
+- **`mediacipher/`** — the implementation those claims were measured against, so the
+  document cites numbers from code in the same repo rather than from memory.
+
+## What works, and where it stops
+
+| Carrier | Method | Round trip | Survives re-encode | Detectable by triage |
+|---|---|---|---|---|
+| PNG | per-channel LSB, keyed shuffle | **exact** | no | chi-square at high fill, bit planes |
+| WAV | per-sample LSB (16-bit PCM) | **exact** | no | LSB analysis, spectrogram |
+| GIF | palette-index LSB, own codec | **exact** | no | palette-order analysis |
+| PDF | incremental update / Info field | **exact** | survives `qpdf` rewrite | `pdfid`, `qpdf --qdf`, `/Prev` walk |
+| MP4/MOV | appended trailer / `free` atom | **exact** | survives copy | `binwalk`, atom walk |
+| any file | appended trailer | **exact** | survives copy | `binwalk`, size diff |
+| JPEG/MP4 | coefficient-domain QIM | not implemented | sometimes | trained detectors |
+| MP3/AAC | encoder-side / reservoir | not implemented | only at ~1 B/s | bit-reservoir statistics |
+
+Measured this build, from `reports/bench.json`:
+
+- PNG: 20 kB payload exact, PSNR 57.9 dB at 21 % fill; 93.7 kB max on 640×400.
+- Audio: 10 kB exact, SNR 93.8 dB.
+- GIF: 3 kB exact with palette reordering and transparency protection.
+- PDF: 800 B exact, file still opens, `%PDF` intact.
+- MP4: 2 kB exact in a trailer and in a `free` atom.
+- JPEG round trip at q95/85/70/50: **0 of 4 payloads survived**.
+
+## Install
+
+```bash
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt        # pillow, numpy, cryptography (all optional-but-wanted)
+python3 -m mediacipher --help
+```
+
+`numpy` makes the keyed shuffle fast enough for large images. `cryptography` selects
+AES-256-GCM; without it the stdlib HMAC-SHA256 construction is used (both authenticate).
+`ffmpeg` on `PATH` is needed only for the MP4 `udta` metadata mode and for the
+media experiments.
+
+## Design rules the code enforces
+
+1. **Encrypt before embedding.** Everything is sealed with an AEAD before a single bit
+   is written. A keyless extractor recovers noise.
+2. **Keyed marker, not a magic number.** The frame marker is
+   `HMAC(k_frame, "mediacipher-v1")[:8]`, so the format is not recognisable without the
+   password.
+3. **Keyed write order.** Positions come from a Fisher–Yates shuffle seeded by HKDF
+   output, which defeats the raster-order detectors (`zsteg`) — and is explicitly *not*
+   claimed to defeat RS analysis or a trained model.
+4. **Wrong password fails loudly.** Authentication tag mismatch, never garbage output.
+5. **Capacities are computed, not guessed.** A test asserts the exact byte growth of a
+   trailer, and the frame size is derived from the AEAD backend in use.
+
+## Layout
+
+```
+mediacipher/
+  crypto.py      PBKDF2 → HKDF, AES-GCM / HMAC-SHA256-CTR, keyed frame
+  carrier.py     the embedding protocol every carrier shares (salt trailer)
+  bitio.py       bit packing, keyed Fisher–Yates positions, repetition, interleave
+  image.py       PNG (numpy), PSNR, chi-square attack
+  audio.py       WAV 16-bit PCM
+  gif.py         GIF index carrier
+  gifcodec.py    exact GIF LZW reader/writer (Pillow re-quantises)
+  pdf.py         incremental update + Info field
+  container.py   appended trailer, PNG text chunk
+  video.py       atom walker, probe, trailer/free-atom/udta
+  experiments.py the nine measurements behind docs/RESEARCH.md
+  cli.py         hide / show / capacity / probe / bench
+tests/           21 tests, including the failures that must stay failures
+reports/         bench.json — generated, committed so the docs have a citable artefact
+docs/RESEARCH.md the research register
+```
+
+## Tests
+
+```bash
+python3 -m pytest -q            # 21 passed
+```
+
+The suite deliberately asserts the *negative* results too: a payload must die in a JPEG,
+a wrong password must raise, and Pillow must still re-quantise GIF indices (if that ever
+passes, the custom codec's justification needs re-checking).
+
+## Honest limits
+
+This is not a covert channel that beats a forensic examiner. Container trailers and free
+atoms are the first thing a triage tool reports — this repo's own `probe` finds them.
+LSB payloads are visible to statistical analysis above a few percent fill. Nothing here
+is robust to a platform that re-encodes your file, and the research register says so with
+the measurement attached rather than in a footnote.
+
+MIT.

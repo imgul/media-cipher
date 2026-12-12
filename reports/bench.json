@@ -1,0 +1,139 @@
+{
+  "image_roundtrip": {
+    "payload_bytes": 20000,
+    "exact": true,
+    "name_preserved": true,
+    "wrong_password": "rejected",
+    "psnr_db": 57.93,
+    "fill_ratio": 0.2093,
+    "stego_bytes": 249457,
+    "cover_bytes": 157211
+  },
+  "image_capacity": {
+    "cover": "640x400",
+    "slots": 768000,
+    "max_kb": 93.7,
+    "rows": [
+      {
+        "fill": 0.05,
+        "bpp": 0.1481,
+        "payload_kb": 4.6,
+        "psnr_db": 64.15
+      },
+      {
+        "fill": 0.1,
+        "bpp": 0.2981,
+        "payload_kb": 9.3,
+        "psnr_db": 61.13
+      },
+      {
+        "fill": 0.25,
+        "bpp": 0.7481,
+        "payload_kb": 23.4,
+        "psnr_db": 57.14
+      },
+      {
+        "fill": 0.5,
+        "bpp": 1.4981,
+        "payload_kb": 46.8,
+        "psnr_db": 54.15
+      },
+      {
+        "fill": 0.9,
+        "bpp": 2.6981,
+        "payload_kb": 84.3,
+        "psnr_db": 51.61
+      }
+    ]
+  },
+  "chisquare_detection": {
+    "test": "Westfeld chi-square on the LSB plane; p->1 means 'LSB plane overwritten'",
+    "rows": [
+      {
+        "fill": 0.0,
+        "chi2_p": 0.0
+      },
+      {
+        "fill": 0.1,
+        "chi2_p": 0.0
+      },
+      {
+        "fill": 0.25,
+        "chi2_p": 0.0
+      },
+      {
+        "fill": 0.5,
+        "chi2_p": 0.0
+      },
+      {
+        "fill": 0.9,
+        "chi2_p": 0.8557
+      }
+    ]
+  },
+  "jpeg_survival": {
+    "payload_bytes": 4000,
+    "rows": [
+      {
+        "jpeg_quality": 95,
+        "payload_survived": false
+      },
+      {
+        "jpeg_quality": 85,
+        "payload_survived": false
+      },
+      {
+        "jpeg_quality": 70,
+        "payload_survived": false
+      },
+      {
+        "jpeg_quality": 50,
+        "payload_survived": false
+      }
+    ]
+  },
+  "audio_roundtrip": {
+    "payload_bytes": 10000,
+    "exact": true,
+    "snr_db": 93.76,
+    "fill_ratio": 0.6098,
+    "capacity_kb": 16.1
+  },
+  "gif_roundtrip": {
+    "payload_bytes": 3000,
+    "exact": true,
+    "fill_ratio": 0.1928,
+    "reordered_palette": true
+  },
+  "pdf_roundtrip": {
+    "payload_bytes": 800,
+    "exact": true,
+    "name_preserved": true,
+    "wrong_password": "rejected",
+    "added_bytes": 1083,
+    "still_valid_pdf": true
+  },
+  "container_roundtrip": {
+    "container": "ISO-BMFF (mp4/mov)",
+    "trailer_exact": true,
+    "free_atom_exact": true,
+    "growth_bytes_trailer": 2094,
+    "growth_bytes_free": 2102,
+    "free_atom_bytes": 2102
+  },
+  "repeat_ecc": {
+    "rows": [
+      {
+        "repeat": 1,
+        "fill": 0.0217,
+        "survived_jpeg95": false
+      },
+      {
+        "repeat": 3,
+        "fill": 0.0648,
+        "survived_jpeg95": false
+      }
+    ],
+    "note": "repetition is a majority vote; it repairs light damage, not re-quantisation"
+  }
+}
