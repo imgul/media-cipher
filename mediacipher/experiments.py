@@ -1,0 +1,359 @@
+"""Reproducible measurements behind docs/RESEARCH.md.
+
+Each experiment answers one question with a number:
+
+``image_roundtrip``      Does a keyed-LSB PNG payload survive save/load exactly?
+``image_capacity``       Bits per pixel achieved, and PSNR at several fill ratios.
+``chisquare_detection``  Can Westfeld's chi-square attack see the payload, and at
+                         what fill ratio does the verdict flip?
+``jpeg_survival``        What happens to a PNG payload after one JPEG round trip?
+``audio_roundtrip``      Exact WAV round trip, and PSNR/SNR cost.
+``gif_roundtrip``        Palette GIF with transparency protection, exact?
+``pdf_roundtrip``        Incremental-update PDF payload, exact?
+``container_roundtrip``  Appended-trailer and free-atom payloads in a real MP4.
+``repeat_ecc``           Does repetition survive a resave, and at what capacity?
+
+Nothing here asserts a security property. It reports bit error rates and
+detector scores so the prose can cite a measurement instead of a feeling.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import shutil
+import struct
+import subprocess
+import tempfile
+import wave
+
+
+# --------------------------------------------------------------- fixtures ----
+def _synth_png(path: str, w: int = 640, h: int = 400, mode: str = "RGB") -> str:
+    from PIL import Image
+
+    img = Image.new(mode, (w, h))
+    px = []
+    for y in range(h):
+        for x in range(w):
+            r = int(120 + 60 * math.sin(x / 37) + 20 * math.sin(y / 11))
+            g = int(110 + 50 * math.sin((x + y) / 53))
+            b = int(130 + 40 * math.cos(x / 91) * math.sin(y / 29))
+            n = ((x * 7 + y * 13) % 9) - 4  # deterministic fine texture
+            px.append((max(0, min(255, r + n)), max(0, min(255, g - n)),
+                       max(0, min(255, b + n))))
+    img.putdata(px)
+    img.save(path, "PNG")
+    return path
+
+
+def _synth_palette_gif(path: str, w: int = 320, h: int = 200, frames: int = 2) -> str:
+    from PIL import Image
+
+    imgs = []
+    for f in range(frames):
+        px = []
+        for y in range(h):
+            for x in range(w):
+                idx = ((x * 3 + y * 5 + f * 17) % 200) + 10
+                px.append(idx)
+        im = Image.new("P", (w, h))
+        palette = []
+        for i in range(256):
+            palette += [(i * 3) % 256, (i * 7) % 256, (i * 11) % 256]
+        im.putpalette(palette)
+        im.putdata(px)
+        imgs.append(im)
+    imgs[0].save(path, "GIF", save_all=True, append_images=imgs[1:], duration=120)
+    return path
+
+
+def _synth_wav(path: str, seconds: float = 3.0, rate: int = 44100) -> str:
+    n = int(seconds * rate)
+    with wave.open(path, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        frames = bytearray()
+        for i in range(n):
+            v = int(9000 * math.sin(2 * math.pi * 440 * i / rate)
+                    + 4000 * math.sin(2 * math.pi * 1337 * i / rate)
+                    + ((i * 37) % 251) - 125)
+            frames += struct.pack("<H", v & 0xFFFF)
+        w.writeframes(bytes(frames))
+    return path
+
+
+def _synth_pdf(path: str) -> str:
+    content = b"BT /F1 24 Tf 72 720 Td (MediaCipher test document) Tj ET"
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+        b"/Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+        b"<< /Length " + str(len(content)).encode() + b" >>\nstream\n" + content + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for i, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += f"{i} 0 obj\n".encode() + body + b"\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n".encode()
+    out += b"0000000000 65535 f \n"
+    for off in offsets:
+        out += f"{off:010d} 00000 n \n".encode()
+    out += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    with open(path, "wb") as fh:
+        fh.write(out)
+    return path
+
+
+def _ffmpeg() -> str | None:
+    exe = shutil.which("ffmpeg")
+    if exe:
+        return exe
+    try:
+        import imageio_ffmpeg
+
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return None
+
+
+def _synth_mp4(path: str) -> str | None:
+    ffmpeg = _ffmpeg()
+    if not ffmpeg:
+        return None
+    subprocess.run(
+        [ffmpeg, "-y", "-loglevel", "error", "-f", "lavfi",
+         "-i", "testsrc=size=320x240:rate=15:duration=2",
+         "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+         "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+         "-c:a", "aac", "-shortest", path],
+        check=True,
+    )
+    return path
+
+
+# ------------------------------------------------------------ experiments ----
+def exp_image_roundtrip(work: str) -> dict:
+    from .image import png_extract, png_hide, png_psnr
+
+    cover = _synth_png(os.path.join(work, "cover.png"))
+    payload = os.urandom(20_000)
+    stego = os.path.join(work, "stego.png")
+    stats = png_hide(cover, payload, "correct horse battery staple", stego, "secret.bin")
+    name, back = png_extract(stego, "correct horse battery staple")
+    wrong = None
+    try:
+        png_extract(stego, "wrong password")
+    except Exception:
+        wrong = "rejected"
+    return {
+        "payload_bytes": len(payload),
+        "exact": back == payload,
+        "name_preserved": name == "secret.bin",
+        "wrong_password": wrong or "ACCEPTED — BUG",
+        "psnr_db": round(png_psnr(cover, stego), 2),
+        "fill_ratio": round(stats["fill"], 4),
+        "stego_bytes": os.path.getsize(stego),
+        "cover_bytes": os.path.getsize(cover),
+    }
+
+
+def exp_image_capacity(work: str) -> dict:
+    from .image import png_hide, png_psnr
+
+    cover = _synth_png(os.path.join(work, "cap.png"))
+    from PIL import Image
+
+    w, h = Image.open(cover).size
+    slots = w * h * 3
+    rows = []
+    for frac in (0.05, 0.10, 0.25, 0.50, 0.90):
+        payload = os.urandom(int((slots * frac) / 8) - 60)
+        out = os.path.join(work, f"cap_{frac}.png")
+        png_hide(cover, payload, "pw", out)
+        rows.append({
+            "fill": frac,
+            "bpp": round(len(payload) * 8 / (w * h), 4),
+            "payload_kb": round(len(payload) / 1024, 1),
+            "psnr_db": round(png_psnr(cover, out), 2),
+        })
+    return {"cover": f"{w}x{h}", "slots": slots, "max_kb": round((slots / 8 - 60) / 1024, 1), "rows": rows}
+
+
+def exp_chisquare(work: str) -> dict:
+    from .image import chi_square_pvalue, png_hide
+
+    cover = _synth_png(os.path.join(work, "chi.png"))
+    from PIL import Image
+
+    w, h = Image.open(cover).size
+    slots = w * h * 3
+    rows = [{"fill": 0.0, "chi2_p": round(chi_square_pvalue(cover), 4)}]
+    for frac in (0.10, 0.25, 0.50, 0.90):
+        payload = os.urandom(int((slots * frac) / 8) - 60)
+        out = os.path.join(work, f"chi_{frac}.png")
+        png_hide(cover, payload, "pw", out)
+        rows.append({"fill": frac, "chi2_p": round(chi_square_pvalue(out), 4)})
+    return {
+        "test": "Westfeld chi-square on the LSB plane; p->1 means 'LSB plane overwritten'",
+        "rows": rows,
+    }
+
+
+def exp_jpeg_survival(work: str) -> dict:
+    from PIL import Image
+
+    from .image import png_extract, png_hide
+
+    cover = _synth_png(os.path.join(work, "j.png"))
+    payload = os.urandom(4_000)
+    stego = os.path.join(work, "j_stego.png")
+    png_hide(cover, payload, "pw", stego, "s.bin")
+    rows = []
+    for quality in (95, 85, 70, 50):
+        resaved = os.path.join(work, f"j_q{quality}.jpg")
+        Image.open(stego).convert("RGB").save(resaved, "JPEG", quality=quality)
+        as_png = os.path.join(work, f"j_q{quality}.png")
+        Image.open(resaved).save(as_png, "PNG")
+        try:
+            _, back = png_extract(as_png, "pw")
+            survived = back[:len(payload)] == payload
+        except Exception:
+            survived = False
+        rows.append({"jpeg_quality": quality, "payload_survived": survived})
+    return {"payload_bytes": len(payload), "rows": rows}
+
+
+def exp_audio_roundtrip(work: str) -> dict:
+    from .audio import wav_extract, wav_hide, wav_snr
+
+    cover = _synth_wav(os.path.join(work, "cover.wav"))
+    payload = os.urandom(10_000)
+    stego = os.path.join(work, "stego.wav")
+    stats = wav_hide(cover, payload, "pw", stego, "s.bin")
+    _, back = wav_extract(stego, "pw")
+    return {
+        "payload_bytes": len(payload),
+        "exact": back == payload,
+        "snr_db": round(wav_snr(cover, stego), 2),
+        "fill_ratio": round(stats["fill"], 4),
+        "capacity_kb": round((wave.open(cover).getnframes() / 8 - 54) / 1024, 1),
+    }
+
+
+def exp_gif_roundtrip(work: str) -> dict:
+    from .gif import gif_extract, gif_hide
+
+    cover = _synth_palette_gif(os.path.join(work, "cover.gif"))
+    payload = os.urandom(3_000)
+    stego = os.path.join(work, "stego.gif")
+    stats = gif_hide(cover, payload, "pw", stego, "s.bin")
+    _, back = gif_extract(stego, "pw")
+    return {"payload_bytes": len(payload), "exact": back == payload,
+            "fill_ratio": round(stats["fill"], 4), "reordered_palette": stats["reordered_palette"]}
+
+
+def exp_pdf_roundtrip(work: str) -> dict:
+    from .pdf import append_stream_payload, extract_stream_payload
+
+    cover = _synth_pdf(os.path.join(work, "cover.pdf"))
+    payload = b"the quick brown fox " * 40
+    stego = os.path.join(work, "stego.pdf")
+    from .crypto import build_frame
+
+    frame, _, _ = build_frame("pw", 5, "s.bin", payload)
+    stats = append_stream_payload(cover, frame, stego)
+    name, back = extract_stream_payload(stego, "pw")
+    wrong = None
+    try:
+        extract_stream_payload(stego, "wrong")
+    except Exception:
+        wrong = "rejected"
+    return {"payload_bytes": len(payload), "exact": back == payload,
+            "name_preserved": name == "s.bin", "wrong_password": wrong or "ACCEPTED — BUG",
+            "added_bytes": stats["added_bytes"],
+            "still_valid_pdf": open(stego, "rb").read().startswith(b"%PDF")}
+
+
+def exp_container_roundtrip(work: str) -> dict:
+    from .container import tail_extract, tail_hide
+    from .video import media_hide, probe_media
+
+    clip = _synth_mp4(os.path.join(work, "clip.mp4"))
+    if clip is None:
+        return {"skipped": "no ffmpeg available"}
+    payload = os.urandom(2_000)
+    out = os.path.join(work, "clip_stego.mp4")
+    stats = media_hide(clip, payload, "pw", out, "s.bin", mode="trailer")
+    name, back = tail_extract(out, "pw", cover_len=os.path.getsize(clip))
+    free_out = os.path.join(work, "clip_free.mp4")
+    stats_free = media_hide(clip, payload, "pw", free_out, "s.bin", mode="free")
+    _, back_free = tail_extract(free_out, "pw", cover_len=os.path.getsize(clip))
+    return {
+        "container": probe_media(out)["container"],
+        "trailer_exact": back == payload,
+        "free_atom_exact": back_free == payload,
+        "growth_bytes_trailer": os.path.getsize(out) - os.path.getsize(clip),
+        "growth_bytes_free": os.path.getsize(free_out) - os.path.getsize(clip),
+        "free_atom_bytes": stats_free["free_atom_bytes"],
+    }
+
+
+def exp_repeat_ecc(work: str) -> dict:
+    from PIL import Image
+
+    from .image import png_extract, png_hide
+
+    cover = _synth_png(os.path.join(work, "ecc.png"))
+    rows = []
+    for repeat in (1, 3):
+        payload = os.urandom(2_000)
+        stego = os.path.join(work, f"ecc_r{repeat}.png")
+        stats = png_hide(cover, payload, "pw", stego, "s.bin", repeat=repeat)
+        jpg = os.path.join(work, f"ecc_r{repeat}.jpg")
+        Image.open(stego).convert("RGB").save(jpg, "JPEG", quality=95)
+        png = os.path.join(work, f"ecc_r{repeat}_back.png")
+        Image.open(jpg).save(png, "PNG")
+        survived = False
+        try:
+            _, back = png_extract(png, "pw", repeat=repeat)
+            survived = back == payload
+        except Exception:
+            pass
+        rows.append({"repeat": repeat, "fill": round(stats["fill"], 4),
+                     "survived_jpeg95": survived})
+    return {"rows": rows,
+            "note": "repetition is a majority vote; it repairs light damage, not re-quantisation"}
+
+
+EXPERIMENTS = {
+    "image_roundtrip": exp_image_roundtrip,
+    "image_capacity": exp_image_capacity,
+    "chisquare_detection": exp_chisquare,
+    "jpeg_survival": exp_jpeg_survival,
+    "audio_roundtrip": exp_audio_roundtrip,
+    "gif_roundtrip": exp_gif_roundtrip,
+    "pdf_roundtrip": exp_pdf_roundtrip,
+    "container_roundtrip": exp_container_roundtrip,
+    "repeat_ecc": exp_repeat_ecc,
+}
+
+
+def run_all(out_dir: str = "reports") -> dict:
+    os.makedirs(out_dir, exist_ok=True)
+    results = {}
+    with tempfile.TemporaryDirectory() as work:
+        for name, fn in EXPERIMENTS.items():
+            try:
+                results[name] = fn(work)
+            except Exception as exc:  # a failing experiment is a result, not a crash
+                results[name] = {"error": f"{type(exc).__name__}: {exc}"}
+    with open(os.path.join(out_dir, "bench.json"), "w") as fh:
+        json.dump(results, fh, indent=2)
+    return results

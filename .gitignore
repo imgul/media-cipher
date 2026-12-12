@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+
+# reports/ is committed on purpose: docs/RESEARCH.md cites reports/bench.json.
+
+# stego outputs from manual runs
+*.stego.*
+/tmp-out/
