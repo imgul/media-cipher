@@ -109,7 +109,11 @@ below a `confirmed` claim with three.
 | `confirmed` | In H.264, quantised transform coefficients give the most capacity; motion vectors alone give less, and only the combination approaches still-image payload ratios. | Lachner & Böhme, *Payload in Motion* (IH&MMSec '26 best-paper-labelled, open access), abstract: "quantized transform coefficients offer the highest capacity by a margin. Only if combined with motion vector steganography, payload ratios close to the ones offered by grayscale still image steganography can be achieved." |
 | `confirmed` | The video literature is not comparable across papers because capacity metrics differ. | Same paper: "there is no consensus on the capacity metric used to report findings", listing bits per pixel / per frame / per IPM / per non-skipped MV / per non-zero AC coefficient. This is a *correction* to any table that ranks those numbers against each other. |
 | `confirmed` | Coefficient/motion-vector embedding causes distortion drift, and drift compensation is mandatory for intra-frames. | Multiple sources agree: the HEVC double-layer paper ("QDCT/QDST-based steganographic methods will cause distortion drift seriously … distortion compensation optimization method"), and the H.264 secret-sharing paper's framing of intra-frame drift as "a big problem". |
-| `not verified` | A practical ffmpeg-based recipe for coefficient-domain video stego. | ffmpeg's CLI exposes no coefficient hooks; doing this needs libx264/libx265 instrumentation or an encoder-side library. Not implemented here; `mediacipher/video.py` says so in its docstring. To settle: modify x264's `macroblock.c` quantisation step, rebuild, embed with STC, measure against a trained detector. |
+| `not verified` | A practical ffmpeg-based recipe for coefficient-domain video stego. | ffmpeg's CLI exposes no coefficient hooks; doing this needs libx264/libx265 instrumentation or an encoder-side library. Not implemented here; `mediacipher/video.py` says so in its docstring. Confirmed by the implementations below: every one of them modifies an *encoder*, not a filter graph. To settle: modify x264's `macroblock.c` quantisation step, rebuild, embed with STC, measure against a trained detector. |
+| `confirmed` | AV1 motion-vector embedding is implemented and measured end-to-end, with real capacity and quality numbers. | Malec, *Ukrywanie informacji w strumieniu wideo AV1 z wykorzystaniem wektorów ruchu*, BSc thesis, Warsaw University of Technology, 2026 — full 49-page PDF read (Polish; code in C). Modifies libaom's `av1_rd_pick_partition` and prediction-mode selection so that 4 bits ride in the two fractional bits of each motion-vector difference component, with the high-precision LSB deliberately left unused at the speed settings used. Capacity, 1080p30, 180-frame clips: coffee 21.0 kB (0.57 % of file, 934 bit/frame), view 9.69 kB (0.29 %), vlog 43.0 kB (1.44 %), downhill 83.2 kB (1.77 %, 3.70 kbit/frame). So ~1–4 kbit per 1080p frame — this is a control channel, not a file channel. Two real implementation details worth keeping: a 4-bit group of all zeros is unencodable (a zero difference cannot carry non-zero fractional bits), so the encoder forces the fourth bit and advances by 3; and `reuse_prev_rd_results_for_part_ab` must be disabled because it reuses blocks in a different order and corrupts the bitstream. |
+| `confirmed` | The quality cost of motion-vector embedding is smaller than the cost of the encoder settings needed to make it possible — and on high-motion content it is still visible to humans. | Same thesis, Tables 1–5 and the perceptual test (N=30). VBR: PSNR drops 0.81–3.03 dB and VMAF 0.19–3.83. But the isolated control experiment (Table 3, downhill) shows full-feature encoder 30.94 dB → restricted-settings encoder 28.17 dB → with message 27.91 dB: **most of the loss is the settings, not the payload**. And the 30-person perceptual test found 83.3 % correctly identified the stego clip for the high-motion sequence under VBR — versus ~50 % chance. `corrected` on "motion-vector stego is imperceptible": it is imperceptible *on low-motion content*, and visibly not on high-motion content, which is exactly the content where capacity is highest. Capacity and invisibility trade against each other here more sharply than for images. |
+| `confirmed` | Video *watermarks* (not stego payloads) do survive real platform upload → download pipelines. | Fu, Liang, Lu, Wang & Tang, *Robust and blind video watermarking against online sharing platforms*, Scientific Reports 15:7860 (2025), open access — results section read. Watermarked videos uploaded to and downloaded from **YouTube, TikTok and Bilibili**; normalised correlation stays above 0.9 across platforms (Abstract and Table 12), and above 0.96 for `MNC` under rotation. Design is ring/wedge-shaped embedding in the DTCWT low-frequency domain chosen for rotation invariance — i.e. a synchronisation trick, the same lesson as the image case. **Caveat that limits its transfer**: this is a copyright watermark, so the payload is an identifier, not an arbitrary message; capacity is correspondingly tiny. It proves the *channel* can carry a few robust bits, not that it can carry a file. Independent: FlowMark (arXiv:2607.05261, Asnani/Agarwal/Collomosse, 6 Jul 2026) reports 128-bit recovery under "YouTube and Facebook re-encoding" at up to 50.08 dB PSNR — 128 bits, again identifier-scale. |
+| `not verified` | A runnable, maintained implementation of H.264/HEVC coefficient-domain embedding that builds today. | Repositories confirmed to exist through the API, but none was built or run here, so "runnable" is unestablished in every case: `mohamgp/DataHidingH264` (C, JM-based, pushed 2022-06-08; renamed from `m-ghasempr`, which now redirects), `sjilss/h264_qdct_ptc` (Batchfile, pushed 2022-11-10 — README states it releases only "associate/necessary revised .c files" until publication, so the source is incomplete by design), `drgaliano/HEVCSteganography` (MATLAB, pushed 2020-06-30), `NKTriS/h265-stego-labtainer` (HTML, pushed 2026-05-26, a Labtainer teaching exercise, not a production tool). `LukasBommes/mv-extractor` (410★, pushed 2025-10-14) is the maintained one and **only extracts** motion vectors — no embedding path, so it is an analysis tool, not a carrier. Verdict: public code exists, *verified-runnable* code does not, and the only end-to-end measured video result in this register is the AV1 thesis above. |
 | `confirmed` | Subtitle tracks, attachments and chapter titles are the other real hiding place in containers, and `ffprobe` shows them in seconds. | Aperi'Solve video page: "The most common video trick is not stego in the pixels at all — it is a second track … `ffprobe` lists them in seconds". |
 | `confirmed` | Video stego has **no measured real-world prevalence at all** — so the coefficient-domain work above is a research frontier, not a description of an observed channel. | ARES 2024 survey, read in full: across 106 stegomalware cases there are "0 cases of video Steganography". This is an *absence measurement over a defined corpus*, not an assumption — it is the strongest available statement, and it is still only "nobody has published one", not "none exists". Consequence: capacity and detectability numbers for video describe what is *possible*, while container-level tricks are what is *observed*. |
 
@@ -186,6 +190,15 @@ below a `confirmed` claim with three.
 6. **If you are on the detecting side**, this repo's `probe` plus `exiftool`, `binwalk`,
    `strings` and a bit-plane viewer will find every non-coefficient technique in this
    document in seconds. That is the same conclusion the Aperi'Solve methodology reaches.
+7. **Do not choose video for a message you actually need to deliver.** The only measured
+   end-to-end video result in this register carries **~1–4 kbit per 1080p frame** (935 B
+   for a 6 s 1080p clip at the low end, 83 kB at the high end), needs a rebuilt encoder,
+   and loses most of its quality budget to the encoder settings that make it possible;
+   on high-motion content 83 % of viewers spotted it in a blind test. Real malware used
+   video **0 times** in 106 cases (ARES 2024). Video is where a carrier is technically
+   possible and practically the worst choice — unless what you want to send is an
+   identifier, in which case a watermark survives YouTube/TikTok/Bilibili upload. The
+   split is capacity vs robustness, and it is the same split as everywhere else.
 
 ---
 
@@ -232,16 +245,16 @@ Counted, not estimated — `grep -c` over the tables above:
 
 | Status | Rows |
 |---|---|
-| `confirmed` | 48 |
+| `confirmed` | 51 |
 | `limited` | 4 |
 | `inference` | 2 |
 | `corrected` | 0 |
 | `conflicted` | 0 |
-| `not verified` | 5 |
+| `not verified` | 6 |
 | `rejected` | 0 |
-| **total** | **59** |
+| **total** | **63** |
 
-Recounted after the §9 additions. The command is:
+Recounted after the §3 video and §9 delivery-channel additions. The command is:
 
 ```
 awk '/^## 11\. Register footer/{exit} {print}' docs/RESEARCH.md \

@@ -28,6 +28,15 @@ different claims and only one of them is provable here.
 | **ShadowPost platform benchmark** | Claude (URL), dola (repo) | Two forks exist (`Arman-Khan-24/ShadowPost`, `sukh0i57/ShadowPost-z`). Benchmark is real but **Claude's numbers are garbled**: actual design is 45 trials × 6 channels = **270 trials**, payload up to 25 MB, RS(48,32), not "27 trials per channel / 15 cover-stego pairs / 384 bits". Confirmed results: Discord 45/45, WhatsApp **Document** 45/45, Telegram sendPhoto 36/45 (survives when cover matches Telegram's 1280 px envelope), X 0/45, Instagram 0/45, WhatsApp Image 0/45. Mean BER on failures ≈ 0.49–0.50. |
 | **Stegomalware dataset** | dola | `lucacav/steg-in-the-wild` resolves, pushed **2025-12-15** — Claude's "last updated 2023-09-28" was the version ARES 2024 used, two years stale. |
 
+### Second pass — video batch (m365 Batch 2) and the AV1 lead
+
+| Finding | Submitted by | Verification |
+|---|---|---|
+| **AV1 motion-vector embedding** (`TeDeMos/av1_steganography`) | m365, as "maintainer-code, NUMBERS NOT VERIFIED" | API: repo exists, C, pushed 2026-04-07. The submitter under-reported it badly — the repo ships a **15.7 MB BSc thesis** (Malec, Warsaw University of Technology, 2026, *Data hiding in the AV1 video stream using motion vectors*), which I downloaded through the blob API and read in full. It contains the measured capacity and PSNR/SSIM/VMAF tables the register said did not exist, plus a 30-person perceptual study. This is now the strongest single source in the corpus. |
+| **Scientific Reports video watermarking** | m365, with "platform BER NOT VERIFIED" | Opened; open access; real experiments uploading to **YouTube, TikTok and Bilibili**, NC > 0.9 across platforms. Verified. But the transferable lesson is narrower than it looks: the payload is a copyright identifier, and the design's whole trick is rotation-invariant ring embedding (synchronisation, not capacity). |
+| **FlowMark** (arXiv:2607.05261) | m365 | Abstract opened, exists as cited, 128-bit messages under YouTube/Facebook re-encoding at 50.08 dB. 128 bits. |
+| **H.264/HEVC implementation set** (5 repos) | m365 | All confirmed via API. **Two were renamed** — `m-ghasempr/DataHidingH264` now redirects to `mohamgp/DataHidingH264`, and the extractor to `mohamgp/DataExtractorH264`. Not fabrications, just stale owners; the redirect papered over it. None was built, so "runnable" stays `not verified` for all five. |
+
 ## 2. Real content, wrong locator — the important failure class
 
 These are the dangerous ones: the finding is true, the citation is invented or
@@ -81,8 +90,8 @@ register. Some are highly suspicious on inspection alone (recorded in the notes)
 
 ## 5. What this pass actually changed in the register
 
-Ten new rows and one amended row; footer recounted 49 → 59 rows
-(`confirmed` 39 → 48, `not verified` 4 → 5).
+Fourteen new rows and one amended row; footer recounted 49 → 63 rows
+(`confirmed` 39 → 51, `not verified` 4 → 6).
 
 | Where | Change |
 |---|---|
@@ -113,8 +122,8 @@ work I had been treating as the frontier.
 
 ## 6. Files
 
-- Additions: `docs/RESEARCH.md` §3, §5, §6, §9 (new section)
-- Amendments: §1.2 (keyed shuffle)
-- Footer: recounted 49 → 59
+- Additions: `docs/RESEARCH.md` §3 (3 rows), §5, §6 (3 rows), §9 (new section)
+- Amendments: §1.2 (keyed shuffle); §8 recommendation 7 (do not use video for a message)
+- Footer: recounted 49 → 63
 - Guard: `scripts/verify_register.py` + `tests/test_register.py` now fail the build if the
   footer and the tables disagree, or if a status value escapes the enum
