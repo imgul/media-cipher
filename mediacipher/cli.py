@@ -164,6 +164,20 @@ def build_parser() -> argparse.ArgumentParser:
 
     b = sub.add_parser("bench", help="reproduce the measurements in docs/RESEARCH.md")
     b.add_argument("--out", default="reports")
+
+    wm = sub.add_parser(
+        "watermark",
+        help="spread-spectrum mark that survives lossy re-encoding (small payload, audible)",
+    )
+    wmg = wm.add_mutually_exclusive_group(required=True)
+    wmg.add_argument("--hide", nargs=2, metavar=("COVER_WAV", "OUT_WAV"))
+    wmg.add_argument("--show", metavar="WAV")
+    wm.add_argument("-m", "--message", help="payload for --hide (keep it under ~16 bytes/min)")
+    wm.add_argument("-p", "--password", required=True)
+    wm.add_argument("--len", type=int, help="payload length in bytes; required for --show")
+    wm.add_argument("--alpha", type=float, default=None,
+                    help="mark amplitude vs peak; 0.12 survives 32k MP3, 0.03 does not")
+    wm.add_argument("--rep", type=int, default=16, help="repetitions per bit")
     return p
 
 
@@ -193,6 +207,51 @@ def main(argv=None) -> int:
 
             info = probe_media(args.file)
             print(json.dumps(info, indent=2))
+            return 0
+        if args.cmd == "watermark":
+            import wave
+
+            import numpy as np
+
+            from . import robust
+
+            pw = args.password.encode()
+            if args.hide:
+                cover, out = args.hide
+                if args.message is None:
+                    raise SystemExit("--hide needs -m/--message")
+                with wave.open(cover, "rb") as w:
+                    fs, ch = w.getframerate(), w.getnchannels()
+                    raw = w.readframes(w.getnframes())
+                x = np.frombuffer(raw, dtype=np.int16).astype(float) / 32767
+                if ch > 1:
+                    x = x.reshape(-1, ch).mean(axis=1)
+                payload = args.message.encode()
+                alpha = args.alpha if args.alpha is not None else 0.12
+                y = robust.embed(x, payload, pw, fs, alpha=alpha, rep=args.rep)
+                pcm = (np.clip(y, -1, 1) * 32767).astype(np.int16)
+                with wave.open(out, "wb") as w:
+                    w.setnchannels(1)
+                    w.setsampwidth(2)
+                    w.setframerate(fs)
+                    w.writeframes(pcm.tobytes())
+                snr = 10 * np.log10(np.sum(x**2) / np.sum((y - x) ** 2))
+                print(json.dumps({
+                    "out": out, "payload_bytes": len(payload), "alpha": alpha,
+                    "rep": args.rep, "snr_db": round(float(snr), 1),
+                    "warning": "SNR below ~25 dB is audible on quiet passages",
+                }, indent=2))
+                return 0
+            if args.len is None:
+                raise SystemExit("--show needs --len (bytes of the original payload)")
+            with wave.open(args.show, "rb") as w:
+                fs, ch = w.getframerate(), w.getnchannels()
+                raw = w.readframes(w.getnframes())
+            x = np.frombuffer(raw, dtype=np.int16).astype(float) / 32767
+            if ch > 1:
+                x = x.reshape(-1, ch).mean(axis=1)
+            data = robust.extract(x, args.len, pw, fs, rep=args.rep)
+            sys.stdout.buffer.write(data)
             return 0
         if args.cmd == "bench":
             from .experiments import run_all

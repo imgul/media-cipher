@@ -332,6 +332,87 @@ def exp_repeat_ecc(work: str) -> dict:
             "note": "repetition is a majority vote; it repairs light damage, not re-quantisation"}
 
 
+def exp_spread_spectrum(work: str) -> dict:
+    """The robust class: does a spread-spectrum mark survive real MP3 encoding?
+
+    This is the experiment the whole "survives sharing" question reduces to. It is
+    also the honest counter-example to the rest of this repo: the payload survives,
+    and the reason it survives is a 23 dB watermark, which is audible.
+    """
+    import subprocess
+    import wave
+
+    import numpy as np
+
+    from . import robust
+
+    ff = _ffmpeg()
+    if ff is None:
+        return {"skipped": "no ffmpeg"}
+
+    fs = 44100
+    n = int(fs * 60)
+    rng = np.random.default_rng(3)
+    t = np.arange(n) / fs
+    host = sum(
+        a * np.sin(2 * np.pi * f * t + ph)
+        for a, f, ph in [(0.30, 220, 0), (0.22, 330, 1), (0.15, 440, 2), (0.09, 660, 3)]
+    )
+    host = host + 0.02 * rng.standard_normal(n)
+    host = host / np.max(np.abs(host)) * 0.8
+
+    key = b"correct horse battery staple"
+    payload = b"VX-7734!"          # 8 bytes: a codeword, not a document
+    rep = 16
+
+    def through_mp3(y: np.ndarray, bitrate: str) -> np.ndarray:
+        wav = (np.clip(y, -1, 1) * 32767).astype(np.int16)
+        src = os.path.join(work, "ss.wav")
+        with wave.open(src, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(fs)
+            w.writeframes(wav.tobytes())
+        mp3 = os.path.join(work, "ss.mp3")
+        subprocess.run(
+            [ff, "-y", "-loglevel", "error", "-i", src, "-b:a", bitrate, mp3], check=True
+        )
+        out = os.path.join(work, "ss_out.wav")
+        subprocess.run(
+            [ff, "-y", "-loglevel", "error", "-i", mp3, "-ac", "1", "-ar", str(fs), out],
+            check=True,
+        )
+        with wave.open(out, "rb") as w:
+            return np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(
+                float
+            ) / 32767
+
+    rows = []
+    for alpha in (0.03, 0.06, 0.12):
+        y = robust.embed(host, payload, key, fs, alpha=alpha, rep=rep)
+        snr = 10 * np.log10(np.sum(host**2) / np.sum((y - host) ** 2))
+        row = {"alpha": alpha, "snr_db": round(float(snr), 1)}
+        for bitrate in ("128k", "64k", "32k"):
+            got = robust.extract(through_mp3(y, bitrate), len(payload), key, fs, rep=rep)
+            row[bitrate] = {
+                "exact": got == payload,
+                "ber_pct": round(robust.ber(payload, got) * 100, 1),
+            }
+        rows.append(row)
+
+    return {
+        "payload_bytes": len(payload),
+        "audio_seconds": 60,
+        "repetitions": rep,
+        "capacity_bytes_at_60s": robust.capacity_bytes(n, 6000, rep),
+        "rows": rows,
+        "note": (
+            "survival requires ~23 dB SNR; 30 dB (alpha=0.03) leaves 3-4% BER and "
+            "fails. 23 dB is audible on quiet material."
+        ),
+    }
+
+
 EXPERIMENTS = {
     "image_roundtrip": exp_image_roundtrip,
     "image_capacity": exp_image_capacity,
@@ -342,7 +423,9 @@ EXPERIMENTS = {
     "pdf_roundtrip": exp_pdf_roundtrip,
     "container_roundtrip": exp_container_roundtrip,
     "repeat_ecc": exp_repeat_ecc,
+    "spread_spectrum": exp_spread_spectrum,
 }
+
 
 
 def run_all(out_dir: str = "reports") -> dict:

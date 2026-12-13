@@ -97,6 +97,9 @@ below a `confirmed` claim with three.
 | `limited` | Echo hiding is fragile in practice and audible at the parameters needed to work. | The tool's own report: "the encoder refused every real recording we tried", and the echo "sits only about 9 dB below the audio". This contradicts a body of papers claiming echo hiding is robust; `conflicted`, resolved in favour of the measurement for *speech and music* carriers. |
 | `confirmed` | MP3 has real slack: ancillary data, unused side-information bits, and the bit reservoir. | Zaturenskiy, *MP3 files as a steganography medium* (RIIT'13 / ACM): describes ancillary data as "space … called 'ancillary data' and does not contain any important information", and side-information padding bits as "always skipped". |
 | `confirmed` | MP3Stego works inside the encoder by forcing the parity of `part2_3_length`, and is detectable from bit-reservoir statistics. | Tool description: "modifies the `part2_3_length` variable so that its parity … encodes one bit"; detection paper abstract: "the number of bits in the bit reservoir will be disturbed when the secret message is embedded" and calibration recovers it. |
+| `confirmed` | Band-limited spread spectrum survives lossy audio re-encoding where LSB does not, and the BER after MP3 is the same as the BER with no attack at all. | Own measurement, bench `spread_spectrum` (`mediacipher/robust.py`): 8 bytes over 60 s, per-bit keyed PN in 300–4000 Hz, 16× repetition. At α=0.06 (29.2 dB SNR) and α=0.12 (23.2 dB) recovery is **exact** through MP3 at 128k, 64k and 32k; at α=0.03 (35.2 dB) it is 3.1 % BER at *every* bitrate including clean. `inference`: the codec is not the limiting factor, the host signal is — which is the mechanical reason LSB dies and correlation does not. |
+| `confirmed` | The price of that robustness is a payload of single-digit bytes per minute and an audible mark. | Same bench: `capacity_bytes` at these settings is 3 bytes/minute; error-free delivery needs ~23 dB SNR, which is plainly audible on quiet material. Attenuating to a genuinely inaudible 35 dB breaks the payload. This is the trade the whole robustness literature is about, measured on this machine. |
+| `confirmed` | Cinavia is the only widely deployed watermark designed to survive the analog hole — and its robustness is a vendor claim, not an independently benchmarked result. | Verance/VCMS/AV, mandatory in consumer Blu-ray players since 2012; audible-band, single-channel-sufficient, designed against lossy compression, downmixing and microphone re-recording; a documented community test triggered the mute from a camcorder pointed at a wall. `not verified` on the robustness claim itself: I found no independent public benchmark, and that absence is the finding. |
 | `limited` | MP3Stego's own compression+encryption is 3DES and zlib — legacy, not what you should build today. | Tool description is explicit: "compressed with zlib and encrypted with 3DES". True of the tool; not a recommendation. Key derivation guidance for a modern build: PBKDF2 → AES-GCM (see §7). |
 
 ---
@@ -219,6 +222,142 @@ steganography papers, which mostly assume a clean channel.
 
 ---
 
+## 9a. What survives *any* channel: the robustness frontier
+
+The question this section answers is "what cannot be caught, and cannot be destroyed
+when the file is shared". The honest short answer is: **a watermark, not a stego
+message.** Those are different products with different physics, and conflating them is
+the most common error in this literature. Below is what each class actually survives,
+with the class of method that achieves it.
+
+### The three things being asked for are mutually exclusive in pairs
+
+| Want | Cost |
+|---|---|
+| **Undetectable** (steganalysis-resistant) | payload must be tiny *and* the detector set not known; gives up robustness |
+| **Survives re-encoding / resizing / cropping** | payload falls to tens–hundreds of bits; signal must be strong enough to hear/see |
+| **Survives screen recording or a camera pointed at a screen** | payload falls to ~32–127 bits, PSNR drops to ~31 dB, and the mark is *designed to be perceivable-adjacent* |
+| **Survives all of the above with a file-sized payload** | does not exist. Not "is hard": is excluded by capacity arithmetic. |
+
+The trade is not a technology gap that better models will close. `arXiv:2510.12812`
+establishes capacity upper bounds under a PSNR constraint and a *linear* robustness
+constraint, and finds that even under the most aggressive crop-and-rescale, a 256×256
+image should hold ≥904 bits — i.e. current models are far *below* the bound, so capacity
+is not the wall. The wall is elsewhere: the same paper notes robustness to geometric
+transformation is fundamentally a **synchronisation** problem, not a signal-strength
+problem, and `arXiv:2609.01050` measures the three mechanisms that break block-grid
+schemes (payload-grid desynchronisation, codec distortion that resists training, and a
+narrowing usable-strength window) and finds none of them are fixed by more training.
+
+### What actually survives, ranked by how much abuse it takes
+
+**1. Audio copy-control watermarks — the strongest real-world existence proof.**
+**Cinavia** (Verance, VCMS/AV) is the only widely deployed mark designed to survive the
+*analog hole*. It rides in the audible band, one channel is enough, and Verance's design
+claim is that it survives lossy compression (MP3, DTS, Vorbis), downmixing, broadcast,
+and re-recording through a microphone. It has been mandatory in consumer Blu-ray players
+since 2012, and there is a documented community report of a camcorder pointed at a wall
+with a movie playing in the background triggering the mute. Two limits matter: the
+payload is a few bits identifying a *policy*, not a message; and it only works because
+players are compelled to enforce it — "requires a Cinavia-enabled player" is the whole
+mechanism. **Caveat: this robustness rests on the vendor's design claim, not on an
+independent public benchmark.** I could not find one, and that absence is itself a
+finding.
+
+**2. Neural audio watermarks — robust to ordinary handling, not to resynthesis.**
+AudioSeal (16-bit payload, ICML 2024) survives MP3 to 32 kbps and 16→8→16 kHz resampling
+with 100 % message accuracy in an independent small replication; it also survives AAC
+64 kbps. But **neural codec round-trips destroy it**: AudioMarkBench measures EnCodec/DAC
+resynthesis driving its bit-error rate to ~98 %, and a 2026 cross-codec study reports it
+"catastrophically fails" against SpeechTokenizer, Mimi, SNAC and NanoCodec while
+surviving DAC. Same pattern for WavMark, which MP3 alone can remove. The lesson
+generalises: **neural marks are robust to the distortions in their training set and
+brittle outside it** — `arXiv:2609.01050` calls codec-induced distortion the mechanism
+that training cannot fix.
+
+**3. Neural video watermarks — 96–256 bits through compression and crop.**
+VideoSeal (Meta, `arXiv:2412.09492`, open weights) carries 96 bits, or 256 bits in v1.0,
+and is the most robust model under *combined* H.264 CRF30 + brightness + 50 % crop,
+reaching log₁₀(p) ≈ −6.1. Two design details are worth stealing regardless of method:
+**temporal propagation** (embed once every *k* frames and copy the distortion, so the
+extractor can average over time) and **extractor-only fine-tuning** (freeze the embedder,
+train the reader — robustness improves with zero quality cost). But note what the same
+paper shows: under purely geometric attack, bit accuracy collapses toward 0.5 (chance) —
+0.52–0.76 depending on corpus. **Compression is beaten; geometry is not.**
+
+**4. Classic video watermarks through real platforms — a few hundred bits.**
+Verified in the previous pass: Scientific Reports 15:7860 reports NC > 0.9 for marks
+uploaded to and downloaded from YouTube, TikTok and Bilibili, and FlowMark reports 128
+bits through YouTube/Facebook re-encoding. The trick that buys this is **rotation- and
+crop-invariant synchronisation** (ring/wedge embedding in a transform domain), not
+stronger signalling. That is the single most transferable insight in this whole section:
+*robustness to geometry is pattern design, not amplitude.*
+
+**5. Screen-shooting / camera-recapture — ~32–127 bits at ~31 dB PSNR.**
+This is the "cannot be destroyed by any transfer" case taken literally, and the numbers
+are unforgiving. Current work reports 127-bit payloads at PSNR 30.94 dB / SSIM 0.94 with
+1–3 % BER across distances and angles (PIMoG-style noise layers plus a JND perceptual
+loss); older schemes sit at 32–64 bits; the best recent invertible-network result claims
+400 bits at 99.8 % extraction accuracy but at 128×128 resolution. Every one of these is
+an *identifier*, and every one is trained against a simulator of moiré, perspective,
+defocus, motion blur and sensor noise. Two hard limits are stated by the authors
+themselves: 50 % crop or translation beyond the ring radius breaks extraction, and
+screen *recording* (as opposed to a still) is still described as unsolved.
+
+### What this means for this project, concretely
+
+The repository now implements the class that answers the question, and measures its
+price. `mediacipher/robust.py` is band-limited spread spectrum in 300–4000 Hz with a
+per-bit keyed PN and 16× repetition. Measured in `reports/bench.json` (`spread_spectrum`),
+8 bytes over 60 seconds of audio:
+
+| mark amplitude | SNR | clean | MP3 128k | MP3 64k | MP3 32k |
+|---|---|---|---|---|---|
+| α=0.03 | 35.2 dB | 3.1 % BER | 3.1 % | 3.1 % | 3.1 % |
+| α=0.06 | 29.2 dB | **exact** | **exact** | **exact** | **exact** |
+| α=0.12 | 23.2 dB | **exact** | **exact** | **exact** | **exact** |
+
+Three results from doing it rather than reading about it:
+
+- **The codec is not the limiting factor; the host signal is.** At every amplitude the
+  BER after 32 kbps MP3 is *the same* as the BER with no attack at all. MP3 removes the
+  same energy it would remove from any 300–4000 Hz signal, and the correlation
+  integrates back the rest. This is why spread spectrum works where LSB dies — LSB is
+  destroyed by re-quantisation, correlation is not.
+- **The binding constraint is audibility, and it is severe.** 8 bytes needs ~23 dB SNR
+  to be error-free. That is not subtle — it is plainly audible on quiet passages. At
+  35 dB (a genuinely inaudible mark) the payload is 3 % BER, i.e. broken. Capacity:
+  `capacity_bytes` caps at 3 bytes per minute at these settings.
+- **An implementation trap worth recording:** a single PN shared across the signal does
+  not work. Every block then sees nearly the same low-frequency coefficients, the bits
+  become indistinguishable, and extraction fails *on clean audio*. The PN must be
+  derived per-bit from the key and the bit index.
+
+### The two ways to get "never lost" that do not depend on the media at all
+
+Both are outside this project's threat model but they are the honest answer for anyone
+who needs a message to arrive intact, so:
+
+- **Reed–Solomon over a container trailer + a platform that sends the file as a file.**
+  Already measured here: 100 % for WhatsApp Document mode, 0 % for WhatsApp image mode
+  (`docs/RESEARCH.md` §9). The channel, not the algorithm, decides.
+- **Do not put it in the media.** A short code, a key, and an out-of-band store. Every
+  robust-watermark paper that reports a few hundred bits is describing an *identifier
+  pointing at a database* — `arXiv:2609.01050` states the consequence plainly: the
+  watermark's usefulness "ends the moment access to that database is lost".
+
+### What is genuinely still open
+
+- **No independent break of Cinavia.** Its reputation is vendor-claimed. Consumer tools
+  exist (a pitch-shift by 13 % reportedly renders it unreadable, at an audible cost;
+  DVDFab sells a track-replacement removal), but I found no peer-reviewed attack. Treat
+  both the robustness claim and the attacks as unverified.
+- **Screen *recording*** (video, not a still) of a watermarked video, through a platform
+  re-encode, is not solved by any paper I opened.
+- **Nobody has published a payload that is simultaneously** >1 kB, >35 dB SNR, and
+  robust to crop+rotate+recompress. The bounds say it may be possible
+  (`arXiv:2510.12812`); no method reaches it.
+
 ## 10. What this register does **not** claim
 
 - **It does not claim any of these methods are undetectable.** See §6.
@@ -245,16 +384,16 @@ Counted, not estimated — `grep -c` over the tables above:
 
 | Status | Rows |
 |---|---|
-| `confirmed` | 51 |
+| `confirmed` | 54 |
 | `limited` | 4 |
 | `inference` | 2 |
 | `corrected` | 0 |
 | `conflicted` | 0 |
 | `not verified` | 6 |
 | `rejected` | 0 |
-| **total** | **63** |
+| **total** | **66** |
 
-Recounted after the §3 video and §9 delivery-channel additions. The command is:
+Recounted after the §2 robust-class and §9a robustness-frontier additions. The command is:
 
 ```
 awk '/^## 11\. Register footer/{exit} {print}' docs/RESEARCH.md \

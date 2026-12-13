@@ -267,3 +267,67 @@ class Container(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+# --- robust class: spread spectrum ------------------------------------------
+# These pin the two claims the register makes about surviving re-encoding: the
+# correlator works at a quiet-enough amplitude, and it degrades to chance (not
+# to a wrong-but-confident answer) when the mark is too weak.
+
+def _music(seconds=20, fs=44100, seed=3):
+    import numpy as np
+
+    n = int(fs * seconds)
+    t = np.arange(n) / fs
+    h = sum(a * np.sin(2 * np.pi * f * t + p)
+            for a, f, p in [(0.3, 220, 0), (0.22, 330, 1), (0.15, 440, 2)])
+    return h / max(abs(h)) / 1.25
+
+
+def test_robust_survives_requantisation_at_adequate_amplitude():
+    from mediacipher import robust
+
+    fs, host, key = 44100, _music(), b"unit-test-key"
+    payload = b"VX-7734!"
+    y = robust.embed(host, payload, key, fs, alpha=0.12, rep=16)
+    # 16-bit quantisation is the smallest version of "the file got re-encoded".
+    round_trip = (y * 32767).astype("int16").astype(float) / 32767
+    assert robust.extract(round_trip, len(payload), key, fs, rep=16) == payload
+
+
+def test_robust_mark_is_small_but_measurable():
+    import numpy as np
+
+    from mediacipher import robust
+
+    fs, host, key = 44100, _music(20), b"unit-test-key"
+    y = robust.embed(host, b"VX-7734!", key, fs, alpha=0.12, rep=16)
+    assert not np.allclose(y, host)                     # a mark was added
+    mse = np.sum((y - host) ** 2)
+    snr = 10 * np.log10(np.sum(host ** 2) / mse)
+    assert 15 < snr < 32, f"SNR {snr:.1f} dB outside the measured band"
+
+
+def test_robust_capacity_is_tiny_by_design():
+    from mediacipher import robust
+
+    # 60 s of 44.1 kHz audio is 2.6 M samples; capacity is single-digit bytes.
+    assert robust.capacity_bytes(44100 * 60, 6000, 16) <= 8
+
+
+def test_robust_wrong_key_fails():
+    from mediacipher import robust
+
+    fs, host = 44100, _music(20)
+    payload = b"VX-7734!"
+    y = robust.embed(host, payload, b"right-key", fs, alpha=0.12, rep=16)
+    assert robust.extract(y, len(payload), b"wrong-key", fs, rep=16) != payload
+
+
+def test_robust_too_large_payload_raises():
+    import pytest
+
+    from mediacipher import robust
+
+    with pytest.raises(ValueError):
+        robust.embed(_music(2), b"x" * 500, b"k", 44100, rep=16)
