@@ -86,9 +86,10 @@ mediacipher/
   pdf.py         incremental update + Info field
   container.py   appended trailer, PNG text chunk
   video.py       atom walker, probe, trailer/free-atom/udta
-  experiments.py the nine measurements behind docs/RESEARCH.md
+  robust.py      spread-spectrum audio mark that survives MP3 (tiny, audible)
+  experiments.py the ten measurements behind docs/RESEARCH.md
   cli.py         hide / show / capacity / probe / bench
-tests/           25 tests, including the failures that must stay failures
+tests/           30 tests, including the failures that must stay failures
 reports/         bench.json — generated, committed so the docs have a citable artefact
 scripts/         verify_register.py — fails if the register's footer disagrees with its tables
 docs/RESEARCH.md the research register
@@ -99,7 +100,7 @@ docs/research-prompt.md       the prompt to hand to a browsing-capable model
 ## Tests
 
 ```bash
-python3 -m pytest -q            # 25 passed
+python3 -m pytest -q            # 30 passed
 ```
 
 The suite deliberately asserts the *negative* results too: a payload must die in a JPEG,
@@ -111,12 +112,29 @@ must match the tables above it, no status may sit outside the fixed enum, and th
 checker itself is tested against a deliberately corrupted copy. The footer in
 `docs/RESEARCH.md` was hand-written and wrong once; it is now machine-checked.
 
+## The robust option (and its price)
+
+Everything above is byte-exact: it works only while the file stays identical. If you
+need a mark that survives lossy re-encoding, that is a different product:
+
+```bash
+python3 -m mediacipher watermark --hide cover.wav out.wav -m "VX-7734!" -p password
+python3 -m mediacipher watermark --show decoded.wav -p password --len 8
+```
+
+Measured (`reports/bench.json`, `spread_spectrum`), 8 bytes over 60 s of audio: **exact**
+recovery through MP3 at 128k, 64k and 32k — but only at 29 dB SNR or louder, which is
+audible. At a genuinely inaudible 35 dB it is 3 % BER, i.e. broken. Capacity is single
+bytes per minute. This is not a file channel; it is a codeword channel. See
+`docs/RESEARCH.md` §9a for why that ratio cannot be improved by a better algorithm.
+
 ## Honest limits
 
 This is not a covert channel that beats a forensic examiner. Container trailers and free
 atoms are the first thing a triage tool reports — this repo's own `probe` finds them.
-LSB payloads are visible to statistical analysis above a few percent fill. Nothing here
-is robust to a platform that re-encodes your file, and the research register says so with
-the measurement attached rather than in a footnote.
+LSB payloads are visible to statistical analysis above a few percent fill. The one
+component that survives re-encoding is `robust.py`, and it buys that survival by being
+audible and by carrying bytes, not documents — the research register says so with the
+measurement attached rather than in a footnote.
 
 MIT.

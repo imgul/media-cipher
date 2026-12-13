@@ -4,9 +4,9 @@
     "exact": true,
     "name_preserved": true,
     "wrong_password": "rejected",
-    "psnr_db": 57.93,
+    "psnr_db": 57.94,
     "fill_ratio": 0.2093,
-    "stego_bytes": 249457,
+    "stego_bytes": 249195,
     "cover_bytes": 157211
   },
   "image_capacity": {
@@ -18,7 +18,7 @@
         "fill": 0.05,
         "bpp": 0.1481,
         "payload_kb": 4.6,
-        "psnr_db": 64.15
+        "psnr_db": 64.12
       },
       {
         "fill": 0.1,
@@ -36,13 +36,13 @@
         "fill": 0.5,
         "bpp": 1.4981,
         "payload_kb": 46.8,
-        "psnr_db": 54.15
+        "psnr_db": 54.13
       },
       {
         "fill": 0.9,
         "bpp": 2.6981,
         "payload_kb": 84.3,
-        "psnr_db": 51.61
+        "psnr_db": 51.59
       }
     ]
   },
@@ -67,7 +67,7 @@
       },
       {
         "fill": 0.9,
-        "chi2_p": 0.8557
+        "chi2_p": 0.2907
       }
     ]
   },
@@ -95,7 +95,7 @@
   "audio_roundtrip": {
     "payload_bytes": 10000,
     "exact": true,
-    "snr_db": 93.76,
+    "snr_db": 93.82,
     "fill_ratio": 0.6098,
     "capacity_kb": 16.1
   },
@@ -135,5 +135,62 @@
       }
     ],
     "note": "repetition is a majority vote; it repairs light damage, not re-quantisation"
+  },
+  "spread_spectrum": {
+    "payload_bytes": 8,
+    "audio_seconds": 60,
+    "repetitions": 16,
+    "capacity_bytes_at_60s": 3,
+    "rows": [
+      {
+        "alpha": 0.03,
+        "snr_db": 35.2,
+        "128k": {
+          "exact": false,
+          "ber_pct": 3.1
+        },
+        "64k": {
+          "exact": false,
+          "ber_pct": 3.1
+        },
+        "32k": {
+          "exact": false,
+          "ber_pct": 3.1
+        }
+      },
+      {
+        "alpha": 0.06,
+        "snr_db": 29.2,
+        "128k": {
+          "exact": true,
+          "ber_pct": 0.0
+        },
+        "64k": {
+          "exact": true,
+          "ber_pct": 0.0
+        },
+        "32k": {
+          "exact": true,
+          "ber_pct": 0.0
+        }
+      },
+      {
+        "alpha": 0.12,
+        "snr_db": 23.2,
+        "128k": {
+          "exact": true,
+          "ber_pct": 0.0
+        },
+        "64k": {
+          "exact": true,
+          "ber_pct": 0.0
+        },
+        "32k": {
+          "exact": true,
+          "ber_pct": 0.0
+        }
+      }
+    ],
+    "note": "survival requires ~23 dB SNR; 30 dB (alpha=0.03) leaves 3-4% BER and fails. 23 dB is audible on quiet material."
   }
 }
