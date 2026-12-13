@@ -61,7 +61,7 @@ below a `confirmed` claim with three.
 |---|---|---|
 | `confirmed` | Sequential LSB replacement is detected by the chi-square attack (Westfeld 2000) because value pairs (2k, 2k+1) converge in frequency. | Own implementation reproduces it (bench `chisquare_detection`: p → 0.46–0.67 at 90 % fill vs 0.0 at ≤ 50 %; a *low* p is "natural" on this implementation's convention). Survey literature states the attack by name and mechanism, and the MDPI paper reports "chi-square value of 487.23, p-value < 0.001, detection rate 98.5%" for classical LSB. |
 | `confirmed` | A keyed/PRNG pixel order defeats the naive raster-order detectors, and zsteg explicitly says so. | Quote (Aperi'Solve zsteg page): "Payloads embedded with a password-based pseudo-random pixel order (e.g. LSB with a PRNG seed) will not appear." This is why this repo's carrier writes into a Fisher–Yates shuffle keyed by HKDF output. `inference`: therefore keyed LSB is invisible to *that class* of tool, not to all analysis. |
-| `confirmed` | RS analysis, sample-pairs and blind ML detectors do not depend on raster order and still estimate embedding rate. | Survey + Aperi'Solve steganalysis page both list RS analysis as estimating the embedding rate; the literature is unambiguous that randomising positions raises cost, not immunity. `inference`: treat keyed LSB as "survives a scanner, not a statistician". |
+| `confirmed` | RS analysis, sample-pairs and blind ML detectors do not depend on raster order and still estimate embedding rate. | Survey + Aperi'Solve steganalysis page both list RS analysis as estimating the embedding rate; the literature is unambiguous that randomising positions raises cost, not immunity. `corrected` against a widely repeated misreading — that keying the position permutation is a *defence*: Fridrich's own text says the opposite for scattered payloads, that scattering makes rate estimation *more* accurate by removing local saturation effects, not less. Keying buys protection against naive scanners (`zsteg`, `binwalk -e`, visual attacks), not against statistics. Treat keyed LSB as "survives a scanner, not a statistician". |
 | `confirmed` | Modern JPEG steganalysis is a trained-classifier problem, and the best detectors work in the spatial domain even against DCT-domain embedding. | Denemark, Boroumand & Fridrich, *Steganalysis Features for Content-Adaptive JPEG Steganography*: "The most accurate detection of such JPEG steganography is currently achieved with features that are computed in the spatial domain rather than from quantized DCT coefficients." |
 | `confirmed` | Old JPEG schemes (Jsteg, F5, OutGuess) are the easy ones; J-UNIWARD-type content-adaptive schemes are the hard ones. | Holub & Fridrich, *Challenging the Doctrines of JPEG Steganography*: "early JPEG-domain stego algorithms, e.g., Jsteg, F5, and OutGuess, introduced quite detectable artifacts into the distribution of DCT coefficients"; UNIWARD "significantly outperform prior art". Their own table: at Q75 and 0.4 bpnzAC, J-UNIWARD ≈ 0.24 detection error vs OutGuess 0.0001 — J-UNIWARD is ~2,400× harder to classify correctly. |
 | `confirmed` | Content-adaptive embedding cost, not payload size alone, predicts detectability. | Same table (UNIWARD at 0.1 vs 0.4 bpnzAC) plus this repo's own finding that placement matters: at 0.02 % fill a JPEG round trip still killed the payload, because the *channel* destroyed it, not a detector. `corrected` on the common assumption "smaller payload = safe": smaller payload reduces *detection* risk and does nothing for *recompression* risk. |
@@ -111,6 +111,7 @@ below a `confirmed` claim with three.
 | `confirmed` | Coefficient/motion-vector embedding causes distortion drift, and drift compensation is mandatory for intra-frames. | Multiple sources agree: the HEVC double-layer paper ("QDCT/QDST-based steganographic methods will cause distortion drift seriously … distortion compensation optimization method"), and the H.264 secret-sharing paper's framing of intra-frame drift as "a big problem". |
 | `not verified` | A practical ffmpeg-based recipe for coefficient-domain video stego. | ffmpeg's CLI exposes no coefficient hooks; doing this needs libx264/libx265 instrumentation or an encoder-side library. Not implemented here; `mediacipher/video.py` says so in its docstring. To settle: modify x264's `macroblock.c` quantisation step, rebuild, embed with STC, measure against a trained detector. |
 | `confirmed` | Subtitle tracks, attachments and chapter titles are the other real hiding place in containers, and `ffprobe` shows them in seconds. | Aperi'Solve video page: "The most common video trick is not stego in the pixels at all — it is a second track … `ffprobe` lists them in seconds". |
+| `confirmed` | Video stego has **no measured real-world prevalence at all** — so the coefficient-domain work above is a research frontier, not a description of an observed channel. | ARES 2024 survey, read in full: across 106 stegomalware cases there are "0 cases of video Steganography". This is an *absence measurement over a defined corpus*, not an assumption — it is the strongest available statement, and it is still only "nobody has published one", not "none exists". Consequence: capacity and detectability numbers for video describe what is *possible*, while container-level tricks are what is *observed*. |
 
 ---
 
@@ -133,6 +134,7 @@ below a `confirmed` claim with three.
 | `confirmed` | Appending bytes after a file's logical end is format-agnostic, survives copying, and is the cheapest channel that exists. | Aperi'Solve methodology ("anything appended past the logical end of the file survives"), and own measurement: bench `container_roundtrip`, `tests/.../Container` assert exact growth of frame + 16 + 9 bytes. |
 | `confirmed` | Polyglots (a file valid to two parsers) are not detected by `file(1)`. | Aperi'Solve: "file does not detect polyglots"; the MP4/ELF writeup shows a real instance where 64 bytes patched at offset 0 turned a video into an executable. |
 | `confirmed` | Steganographic channels have been used in real malware, mostly as *payload delivery* rather than as a message channel. | Peer-reviewed survey table of stegomalware (Duqu 2012 JPG, Zeus/Zbot 2014, Gatak/Stegoloader 2015 PNG, AdGholas 2016, LokiBot 2019 JPG/PNG, LemonDuck 2021 PNG) plus vendor reporting on the 2025 LokiBot loader hiding stages in PNG/BMP. Two independent origins. `inference`: detection engineering, not secrecy, is the operative defence. |
+| `confirmed` | Measured over 106 real stegomalware cases (133 reports, to June 2024), media stego is overwhelmingly image stego: PNG 17, JPG 13, BMP 6, GIF 2, WAV 2, **video 0**. | Strachanski, Petrov, Schmidbauer & Wendzel, *A Comprehensive Pattern-based Overview of Stegomalware*, ARES 2024, DOI 10.1145/3664476.3670886 — read in full. Verbatim: "*None* of the evaluated malware used video formats as cover"; "only two malwares, *rhadamanthys* and *MoneroMiner*, hid data in audio (WAV) files"; network stego 61 of 106, media 36, text 20. The two audio cases are both trivial (append-after-EOF, LSB). |
 
 ---
 
@@ -141,10 +143,13 @@ below a `confirmed` claim with three.
 | Status | Claim | Evidence |
 |---|---|---|
 | `confirmed` | Secure payload grows as √(cover size) for imperfect stegosystems under a stationary Markov cover model. | Filler, Ker & Fridrich 2009 (SPIE), abstract: "the absolute size of secure payload appears to only grow with the square root of the cover size … give a formal proof of this law for imperfect stegosystems". Their F5 experiment fits n^0.53 and n^0.54. |
+| `confirmed` | The √n law has two parts that must not be conflated: as a **theorem** it holds only for artificial cover models, while as a **rule of thumb** it survives contact with real media. | Ker, *The Square Root Law of Steganography: Bringing Theory Closer to Practice*, IH&MMSec '17, DOI 10.1145/3082031.3083235 — read in full. Verbatim: "As a *mathematical theorem,* it is unfortunately limited to artificial models of covers that are a long way from real digital media objects: independent pixels or first-order stationary Markov chains. It is also limited to models of embedding where the changes are uniformly distributed and, for the most part, independent." And on the empirical side: "Close adherence to a square root capacity law was observed, even though pixels in digital images are far from independent". The paper's own contribution is to extend the theorem to Markov random fields, including inhomogeneous chains and Ising models, and to state a *conjecture* for adaptive embedding. `corrected` on the row above: that row is stronger than the theory supports unless this boundary is stated. |
 | `confirmed` | Linear capacity is only achievable for *perfectly secure* systems, which for real media is not achievable. | Same paper: "steganographic capacity of perfectly secure stegosystems grows linearly … In practice, however, neither the Warden nor the Steganographer has perfect knowledge of the cover source and thus it is unlikely that perfectly secure stegosystems for complex covers … will ever be constructed." |
 | `confirmed` | Security is defined against a distribution, not against a tool: ε-security is KL divergence between cover and stego distributions (Cachin 1998); perfect security is KL = 0. | Two independent papers restate and use Cachin's definition verbatim (ICLR 2023 minimum-entropy-coupling paper; ACL 2026 rotation-range-coding paper). |
 | `inference` | Therefore "my payload passed zsteg" is not a security result. It is one sample against one detector. The only defensible statement is "empirically undetected by detector D on corpus C at rate r". | Follows from the two claims above plus the SRL. Labelled `inference` because no single paper states it in that form. |
 | `not verified` | Any absolute number of the form "an image at rate r is X % detectable". | Detectability is a function of the detector and the corpus; every published number is conditional on both. To settle: run StegExpose/SRM/SRNet on the same corpus at matched payloads — out of scope for a laptop, and out of scope for this register. |
+| `confirmed` | In a blind test of the open internet, nobody found a hidden message: ~3 million images, 0 recovered. | Provos & Honeyman, *Detecting Steganographic Content on the Internet*, NDSS 2002 — full paper read. Verbatim: "We have analyzed two million images downloaded from eBay auctions and one million images obtained from a USENET archive but have not been able to find a single hidden message." Zero here is an artefact of the *detector and dictionary*, not proof of absence — the paper reports it as a null result, and it should be read the same way. |
+| `confirmed` | Detector choice changes the verdict by more than the payload does: on one corpus, hand-crafted features beat a dedicated CNN by 25 AUC points. | `cgaffga/phasmcore`, `eval/README.md`, read in full (last commit 2026-12-12). Same-data comparison, BOSSbase grayscale n=1,496: dedicated CNN AUC 0.556 ± 0.003 vs hand-crafted XGBoost AUC 0.803 ± 0.009, which the repository labels "NEW CEILING, +25 AUC points above the CNN on identical data". A near-chance CNN result is therefore *not* evidence of undetectability. Caveat that matters: this is a maintainer's own benchmark of a commercial product, one cover source, one payload regime. |
 
 ---
 
@@ -184,35 +189,68 @@ below a `confirmed` claim with three.
 
 ---
 
-## 9. What this register does **not** claim
+## 9. Delivery channels: the transport destroys more payloads than any detector
+
+This section exists because the largest measured failure mode in the whole corpus is
+not steganalysis — it is the recompression the recipient's app applies by default.
+Numbers here come from independent measurement of the platforms themselves, not from
+steganography papers, which mostly assume a clean channel.
+
+| Status | Claim | Evidence |
+|---|---|---|
+| `confirmed` | WhatsApp standard photo mode resizes to ~1600 px on the long edge, re-encodes as JPEG, and strips EXIF — and **Document mode sends the original bytes untouched**. | Three independent measurements agree: a vendor blog (SammaPix, real site, cited path in the submitted register was fabricated) states the resize/re-encode/strip sequence and names Document as the bypass; AccioPix, a measured 2026-09-07 five-client test, reports "in standard quality, to between 1280 and 1600 pixels on the long side depending on the sending device … with the camera metadata removed" and "The one route that sends the original is Document"; WhatsApp's own partner documentation (Superchat help centre) states 2 GB document transfer "bypasses compression entirely". `corrected`: quality is client- and source-dependent (approximate q 67–92 in the measured test), so any single "WhatsApp uses quality X" figure is false. |
+| `confirmed` | The channel, not the algorithm, decides survival: the same stego JPEG recovers 100 % as a document and 0 % as an image. | ShadowPost benchmark, 270 real delivery trials over 6 channels (`Arman-Khan-24/ShadowPost`, `phase5_results/platform_trials.csv`; repo genuine, **Claude's trial counts were garbled** — it reported 27 trials/channel and 384-bit payloads; actual is 45/channel and payloads up to 25 MB). Measured: Discord 45/45, WhatsApp **document** 45/45, Telegram `sendPhoto` 36/45, X 0/45, Instagram 0/45, WhatsApp **image** 0/45; mean BER on the failures ≈ 0.49–0.50, i.e. chance. The failures are attributed to spatial lattice desynchronisation (rescale shifts the 8×8 DCT grid), not to coefficient destruction. |
+| `confirmed` | Telegram's photo path resizes and can drop EXIF; survival depends on the cover already matching Telegram's ~1280 px envelope. | Same benchmark: 36/45 with the failure mode stated as "survives when cover dimensions match Telegram 1280px envelope". Corroborated by the practitioner report of a 3456×4608 JPEG arriving as 1280×960 with tested EXIF removed. `inference`: pre-conditioning geometry before embedding is worth more than any error-correction choice. |
+| `confirmed` | Signal states plainly that it always compresses photos and always strips EXIF — by design, not by bug. | Verified through the GitHub API, not a summary: `signalapp/Signal-Android` issue #11477, "Sent photos are compressed", opened 2021-07-21; maintainer `greyson-signal`, 2021-07-26: "Signal will always strip out EXIF data by default, and we will always compress photos by default." Verbatim match to the submitted quote. The same thread documents the obvious workaround (send as a file/archive), which is why the file path is the only byte-exact route on every platform measured. |
+| `not verified` | Per-platform quantisation tables and resize kernels as reproducible constants. | One submission offered a full 8×8 luminance table claimed stable across 82 WhatsApp outputs. The *shape* is plausible (non-Annex-K, minimum 6) and consistent with independent reports of nonstandard tables, but the source was a practitioner post whose URL the submitter admitted it did not have. Not usable as a number. To settle: send a fixed cover through each client/version, parse `DQT` with Pillow, and record the table per build — cheap, and nobody in this corpus has actually done it across versions. |
+
+---
+
+## 10. What this register does **not** claim
 
 - **It does not claim any of these methods are undetectable.** See §6.
 - **It does not claim the measured numbers generalise.** They come from synthetic
   covers generated in `mediacipher/experiments.py`, one machine, one
   `cryptography` backend. A different cover corpus moves the chi-square numbers.
-- **It does not cover coefficient-domain video embedding or J-UNIWARD/STC image
+- **It does not claim coefficient-domain video embedding or J-UNIWARD/STC image
   embedding end-to-end.** Both are described from primary sources; neither is
   implemented here. Marked `not verified` where it matters.
+- **It does not import a citation it did not open.** Three external research registers
+  were submitted for this file; their sources were re-fetched one by one and the
+  results are in `docs/RESEARCH-VERIFICATION.md`. Anything whose locator did not resolve
+  is absent from this register rather than silently downgraded — including at least one
+  case where the finding was real and only the URL was invented.
 - **It does not address legal exposure.** Steganography is legal in most jurisdictions
   and unlawful or aggravated in several contexts (circumventing detection, concealing
   contraband); nothing here is advice on that. Not verified, not researched.
 - **It is not a survey.** The literature is enormous; this is a decision-oriented
   subset, selected for what changes a choice.
 
-## 10. Register footer
+## 11. Register footer
 
 Counted, not estimated — `grep -c` over the tables above:
 
 | Status | Rows |
 |---|---|
-| `confirmed` | 39 |
+| `confirmed` | 48 |
 | `limited` | 4 |
 | `inference` | 2 |
 | `corrected` | 0 |
 | `conflicted` | 0 |
-| `not verified` | 4 |
+| `not verified` | 5 |
 | `rejected` | 0 |
-| **total** | **49** |
+| **total** | **59** |
+
+Recounted after the §9 additions. The command is:
+
+```
+awk '/^## 11\. Register footer/{exit} {print}' docs/RESEARCH.md \
+  | grep -c '^| `confirmed` |'
+```
+
+The awk guard matters: the table below itself contains `|` `status` rows, so an
+unguarded `grep -c` over the whole file overcounts by exactly the footer's own seven
+rows. That is how this file got its first wrong footer.
 
 An earlier draft of this footer carried hand-written counts that disagreed with the
 tables. `corrected` on this file itself; the correction is recorded rather than quietly

@@ -88,20 +88,28 @@ mediacipher/
   video.py       atom walker, probe, trailer/free-atom/udta
   experiments.py the nine measurements behind docs/RESEARCH.md
   cli.py         hide / show / capacity / probe / bench
-tests/           21 tests, including the failures that must stay failures
+tests/           25 tests, including the failures that must stay failures
 reports/         bench.json — generated, committed so the docs have a citable artefact
+scripts/         verify_register.py — fails if the register's footer disagrees with its tables
 docs/RESEARCH.md the research register
+docs/RESEARCH-VERIFICATION.md  what was re-opened and what was thrown out, source by source
+docs/research-prompt.md       the prompt to hand to a browsing-capable model
 ```
 
 ## Tests
 
 ```bash
-python3 -m pytest -q            # 21 passed
+python3 -m pytest -q            # 25 passed
 ```
 
 The suite deliberately asserts the *negative* results too: a payload must die in a JPEG,
 a wrong password must raise, and Pillow must still re-quantise GIF indices (if that ever
 passes, the custom codec's justification needs re-checking).
+
+Four of the tests guard the research register rather than the code: the footer's counts
+must match the tables above it, no status may sit outside the fixed enum, and the
+checker itself is tested against a deliberately corrupted copy. The footer in
+`docs/RESEARCH.md` was hand-written and wrong once; it is now machine-checked.
 
 ## Honest limits
 
