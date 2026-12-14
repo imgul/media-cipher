@@ -72,7 +72,10 @@ below a `confirmed` claim with three.
 |---|---|---|
 | `confirmed` | Any JPEG re-encode destroys spatial-domain LSB payloads, at every quality tested. | Own measurement, bench `jpeg_survival`: qualities 95/85/70/50, payload 4,000 B, **0/4 survived**. Corroborated by the practitioner measurement: "Every catastrophic failure I measured came out at roughly 50 % bit error rate, which is the same as guessing" (dev.to, Sep 2026) and by the Aperi'Solve note "JPEG recompression destroys pixel LSBs". |
 | `confirmed` | Repetition coding does not rescue it — a re-encode is a whole-block error, not sparse noise. | Own measurement, bench `repeat_ecc`: repeat=1 and repeat=3 both fail at JPEG q95; fill rises from 2.2 % to 6.5 % for nothing. The practitioner says the same from the other side: "both Reed–Solomon and bit repetition assume errors are sparse"; when the damage is whole-block "turning the feature off fixed it". |
-| `confirmed` | DCT-domain embedding with quantisation-index modulation *can* survive re-encoding; survival is conditional on matching the destination's quantisation table and geometry. | Two independent open-source implementations report measurement: `bwboesch/Steganograph` ("0 bit-errors down to JPEG Q60 (Δ≥20)" for DCT/QIM, but "~50 % bit-errors at ×0.5" resize), and `Rijzzz/resilient-dct-stego` ("DCT steganography that survives WhatsApp and Instagram compression", QIM + Reed–Solomon RS(24,14) + 16-way interleaving + drift feedback). Also the dev.to measurement: re-encoding on Meta's own table moved survival "from 85.9 % to 100 %". |
+| `confirmed` | DCT-domain embedding with quantisation-index modulation *can* survive re-encoding; survival is conditional on matching the destination's quantisation table and geometry. | Two independent open-source implementations report measurement: `bwboesch/Steganograph` ("0 bit-errors down to JPEG Q60 (Δ≥20)" for DCT/QIM, but "~50 % bit-errors at ×0.5" resize), and `Rijzzz/resilient-dct-stego` ("DCT steganography that survives WhatsApp and Instagram compression", QIM + Reed–Solomon RS(24,14) + 16-way interleaving + drift feedback). Also the dev.to measurement: re-encoding on Meta's own table moved survival "from 85.9 % to 100 %". **Now reproduced here** — see the next row, which also identifies the specific mechanism behind the "matching the quantisation table" clause. |
+| `confirmed` | The clause that matters is *which domain you modulate*. QIM against the cover's own quantised table fails, and fails confusingly: it works at one re-encode quality and collapses at others, including **higher** ones. Modulating the **dequantised** coefficient instead survives every quality tested. | Own measurement, bench `dct_qim` (`mediacipher/dctqim.py`), 512×512 cover, 8-byte payload: quantised-domain embedding gives 100 % only at the quality whose table happens to match (Q90), and 51–54 % bit accuracy at Q95, Q85, Q75, Q60 — i.e. chance. Dequantised-domain embedding gives **exact** recovery at Q95/90/85/75/60, with `stream_bit_accuracy` 98.2 % at Q50 and 99.1 % at Q40, at 51.5 dB PSNR. The cause is arithmetic, not noise: the payload is written against the cover's table (Q92: min step 1) and read against the re-encode's (Q85: min step 5), so the same coefficient means a different parity. `corrected` on the loose way the claim is usually stated — it is not "survives re-encoding" in general, it is "survives *if* the modulation domain is table-independent". |
+| `confirmed` | DCT/QIM survives **cropping** but not **resizing**, and no amount of extra amplitude fixes the resize case. | Same bench. Crop 90 % (grid preserved): exact, 100 %. Resize ×0.5 and ×0.8 (grid broken): 60.7 % bit accuracy — chance-plus-noise — and identical at both scales, because the loss is structural. A WhatsApp-shaped chain (1600 px + Q70) gives 61.6 %. Raising the step from 60 to 90 *lowers* the low-quality result (85.7 % at Q40 vs 99.1 %), so the intuitive "push harder" answer is wrong here. This is the §9a synchronisation result in its purest form: the payload is desynchronised, not degraded, and amplitude is not the lever. |
+| `corrected` | "Bit error rate" in a stego register must be measured on the **bit stream**, not on whether extraction succeeded. | Own measurement, this module's own first draft: `extract` returned `None` whenever the 4-byte magic failed to match, which reported a 2-bit error at Q50 as **0 % bit accuracy — total loss** — when the stream was 98.2 % correct and plainly repairable with an error-correcting code. All-or-nothing extraction conceals near-misses and makes a technique look useless exactly when it is closest to working. `stream_bit_accuracy` exists because of this; the register reports both numbers. |
 | `limited` | Chat-app survival is possible for **short** messages only, at tiny fixed capacity. | `bwboesch/Steganograph` states its resize-robust mode costs "~79 bytes plaintext / ~35 encrypted". `zr0n/Ztegonography` reports "about 289 bytes per 1024×1024 image" default. These are single-author measurements, not benchmarks. |
 | `not verified` | "This message will survive WhatsApp/Instagram end-to-end." | No peer-reviewed trial exists. The strongest available evidence is practitioner measurement on one phone, one month, explicitly stating "Simulated channels flatter you". To settle: send N=30 payloads through each named platform on ≥ 3 devices and report BER per platform. |
 
@@ -384,16 +387,16 @@ Counted, not estimated — `grep -c` over the tables above:
 
 | Status | Rows |
 |---|---|
-| `confirmed` | 54 |
+| `confirmed` | 56 |
 | `limited` | 4 |
 | `inference` | 2 |
-| `corrected` | 0 |
+| `corrected` | 1 |
 | `conflicted` | 0 |
 | `not verified` | 6 |
 | `rejected` | 0 |
-| **total** | **66** |
+| **total** | **69** |
 
-Recounted after the §2 robust-class and §9a robustness-frontier additions. The command is:
+Recounted after the §1.3 DCT/QIM additions, the §2 robust class and §9a. The command is:
 
 ```
 awk '/^## 11\. Register footer/{exit} {print}' docs/RESEARCH.md \

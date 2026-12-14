@@ -331,3 +331,121 @@ def test_robust_too_large_payload_raises():
 
     with pytest.raises(ValueError):
         robust.embed(_music(2), b"x" * 500, b"k", 44100, rep=16)
+
+
+# --- DCT/QIM: the class that survives re-encoding ---------------------------
+# These pin the two findings that matter: modulating the dequantised coefficient
+# survives a re-encode, and resizing still destroys it. jpeglib is optional.
+
+def _jpeg_cover(tmp, name="cover.jpg"):
+    """A textured 256x256 cover — real photos have energy in mid frequencies."""
+    import numpy as np
+    from PIL import Image
+
+    rng = np.random.default_rng(11)
+    h = w = 256
+    yy, xx = np.mgrid[0:h, 0:w]
+    base = 0.5 + 0.25 * np.sin(xx / 9.0) + 0.2 * np.cos(yy / 13.0)
+    img = (base + rng.normal(0, 0.04, (h, w))).clip(0, 1)
+    path = str(tmp / name)
+    Image.fromarray((np.stack([img, img, img], -1) * 255).astype("uint8")).save(
+        path, "JPEG", quality=92
+    )
+    return path
+
+
+def _dctqim():
+    import pytest
+
+    d = pytest.importorskip("mediacipher.dctqim")
+    try:
+        d.capacity_bytes
+        import jpeglib  # noqa: F401
+    except Exception:  # pragma: no cover
+        pytest.skip("jpeglib not installed")
+    return d
+
+
+def test_dct_qim_round_trips_clean(tmp_path):
+    from PIL import Image
+
+    d = _dctqim()
+    cover = _jpeg_cover(tmp_path)
+    payload = b"VX-7734!"
+    stego = str(tmp_path / "s.jpg")
+    d.embed(cover, payload, stego, delta=60)
+    assert d.extract(stego, len(payload), delta=60) == payload
+    # blind extraction via the frame header
+    assert d.extract(stego, None, delta=60) == payload
+    assert 40 < d.psnr(cover, stego) < 60
+
+
+def test_dct_qim_survives_re_encoding(tmp_path):
+    """The claim the register makes, tested rather than assumed."""
+    from PIL import Image
+
+    d = _dctqim()
+    cover = _jpeg_cover(tmp_path)
+    payload = b"VX-7734!"
+    stego = str(tmp_path / "s.jpg")
+    d.embed(cover, payload, stego, delta=60)
+    for q in (95, 90, 85, 75, 60):
+        out = str(tmp_path / f"re{q}.jpg")
+        Image.open(stego).convert("RGB").save(out, "JPEG", quality=q)
+        got = d.extract(out, len(payload), delta=60)
+        assert got == payload, f"payload lost at re-encode q{q}"
+        assert d.stream_bit_accuracy(out, payload, delta=60) == 1.0
+
+
+def test_dct_qim_dies_on_resize(tmp_path):
+    """The negative result: geometry desynchronises, and strength does not help."""
+    from PIL import Image
+
+    d = _dctqim()
+    cover = _jpeg_cover(tmp_path)
+    payload = b"VX-7734!"
+    stego = str(tmp_path / "s.jpg")
+    d.embed(cover, payload, stego, delta=60)
+    im = Image.open(stego).convert("RGB")
+    w, h = im.size
+    resized = str(tmp_path / "rs.jpg")
+    im.resize((w // 2, h // 2), Image.LANCZOS).save(resized, "JPEG", quality=90)
+    assert d.extract(resized, len(payload), delta=60) != payload
+    # and it stays broken when the mark is made stronger
+    strong = str(tmp_path / "strong.jpg")
+    d.embed(cover, payload, strong, delta=120)
+    im2 = Image.open(strong).convert("RGB")
+    rs2 = str(tmp_path / "rs2.jpg")
+    im2.resize((w // 2, h // 2), Image.LANCZOS).save(rs2, "JPEG", quality=90)
+    assert d.extract(rs2, len(payload), delta=120) != payload
+
+
+def test_dct_qim_survives_cropping(tmp_path):
+    """Cropping keeps the 8x8 grid aligned, so it survives where resize does not."""
+    from PIL import Image
+
+    d = _dctqim()
+    cover = _jpeg_cover(tmp_path)
+    payload = b"VX-7734!"
+    stego = str(tmp_path / "s.jpg")
+    d.embed(cover, payload, stego, delta=60)
+    im = Image.open(stego).convert("RGB")
+    w, h = im.size
+    cropped = str(tmp_path / "crop.jpg")
+    im.crop((0, 0, int(w * 0.9), int(h * 0.9))).save(cropped, "JPEG", quality=90)
+    assert d.extract(cropped, len(payload), delta=60) == payload
+
+
+def test_stream_bit_accuracy_reveals_a_near_miss(tmp_path):
+    """The measurement bug this repo made: `exact` hides a repairable error."""
+    from PIL import Image
+
+    d = _dctqim()
+    cover = _jpeg_cover(tmp_path)
+    payload = b"VX-7734!"
+    stego = str(tmp_path / "s.jpg")
+    d.embed(cover, payload, stego, delta=60)
+    out = str(tmp_path / "re50.jpg")
+    Image.open(stego).convert("RGB").save(out, "JPEG", quality=50)
+    # extraction either succeeds or reports nothing; the stream is the real number
+    assert d.stream_bit_accuracy(out, payload, delta=60) > 0.9

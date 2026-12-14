@@ -87,9 +87,10 @@ mediacipher/
   container.py   appended trailer, PNG text chunk
   video.py       atom walker, probe, trailer/free-atom/udta
   robust.py      spread-spectrum audio mark that survives MP3 (tiny, audible)
-  experiments.py the ten measurements behind docs/RESEARCH.md
+  dctqim.py      QIM in JPEG coefficients: survives re-encoding, not resizing
+  experiments.py the eleven measurements behind docs/RESEARCH.md
   cli.py         hide / show / capacity / probe / bench
-tests/           30 tests, including the failures that must stay failures
+tests/           35 tests, including the failures that must stay failures
 reports/         bench.json — generated, committed so the docs have a citable artefact
 scripts/         verify_register.py — fails if the register's footer disagrees with its tables
 docs/RESEARCH.md the research register
@@ -100,7 +101,7 @@ docs/research-prompt.md       the prompt to hand to a browsing-capable model
 ## Tests
 
 ```bash
-python3 -m pytest -q            # 30 passed
+python3 -m pytest -q            # 35 passed
 ```
 
 The suite deliberately asserts the *negative* results too: a payload must die in a JPEG,
@@ -127,6 +128,24 @@ recovery through MP3 at 128k, 64k and 32k — but only at 29 dB SNR or louder, w
 audible. At a genuinely inaudible 35 dB it is 3 % BER, i.e. broken. Capacity is single
 bytes per minute. This is not a file channel; it is a codeword channel. See
 `docs/RESEARCH.md` §9a for why that ratio cannot be improved by a better algorithm.
+
+## The image-side robust option
+
+Same idea for still images, using JPEG's own coefficients instead of spread spectrum:
+
+```bash
+pip install jpeglib
+python3 -m mediacipher dctqim --hide cover.jpg out.jpg -m "VX-7734!"
+python3 -m mediacipher dctqim --show out.jpg
+```
+
+Measured (`dct_qim`): 8 bytes in a 512×512 image, **exact** through re-encoding at Q95,
+90, 85, 75 and 60 at 51.5 dB PSNR; survives a 90 % crop; **lost to any resize** —
+60 % bit accuracy, i.e. chance, and raising the mark strength does not fix it. The
+distinction is *dequantised* vs *quantised* domain: modulating the quantised coefficient
+only works at the one quality whose quantisation table matches the cover's, and collapses
+at others — including higher ones. That is the mechanism behind the register's
+"conditional on matching the destination's table" clause, measured rather than quoted.
 
 ## Honest limits
 

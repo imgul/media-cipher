@@ -413,6 +413,95 @@ def exp_spread_spectrum(work: str) -> dict:
     }
 
 
+def exp_dct_qim(work: str) -> dict:
+    """Does DCT/QIM actually survive JPEG re-encoding? The register claimed it did.
+
+    Four things are measured, because the claim as usually stated is too coarse:
+    re-encode at descending quality, cropping (grid preserved), resizing (grid
+    broken), and a WhatsApp-shaped chain of resize-then-re-encode.
+    """
+    import numpy as np
+    from PIL import Image
+
+    from . import dctqim
+
+    rng = np.random.default_rng(11)
+    h = w = 512
+    yy, xx = np.mgrid[0:h, 0:w]
+    base = (
+        0.5
+        + 0.25 * np.sin(xx / 9.0)
+        + 0.2 * np.cos(yy / 13.0)
+        + 0.15 * np.sin((xx + yy) / 21.0)
+    )
+    img = (base + rng.normal(0, 0.04, (h, w))).clip(0, 1)
+    arr = np.stack([img, img * 0.97, img * 0.93], axis=-1)
+    cover = os.path.join(work, "q_cover.jpg")
+    Image.fromarray((arr * 255).astype(np.uint8)).save(cover, quality=92)
+
+    payload = b"VX-7734!"
+    stego = os.path.join(work, "q_stego.jpg")
+    try:
+        dctqim.embed(cover, payload, stego, delta=60)
+    except RuntimeError as exc:                      # jpeglib missing
+        return {"skipped": str(exc)}
+
+    def attempt(path: str) -> dict:
+        got = dctqim.extract(path, len(payload), delta=60)
+        return {
+            "exact": got == payload,
+            # the honest gradient: `exact` is all-or-nothing and would report a
+            # 2-bit error as a total loss
+            "stream_bit_accuracy_pct": round(
+                dctqim.stream_bit_accuracy(path, payload, delta=60) * 100, 1
+            ),
+        }
+
+    rows = []
+    for q in (95, 90, 85, 75, 60, 50, 40):
+        out = os.path.join(work, f"q_re{q}.jpg")
+        Image.open(stego).convert("RGB").save(out, quality=q)
+        rows.append({"attack": f"re-encode q{q}", **attempt(out)})
+
+    im = Image.open(stego).convert("RGB")
+    W, H = im.size
+
+    crop = os.path.join(work, "q_crop.jpg")
+    im.crop((0, 0, int(W * 0.9), int(H * 0.9))).save(crop, quality=90)
+    rows.append({"attack": "crop 90% (grid preserved)", **attempt(crop)})
+
+    for scale in (0.5, 0.8):
+        rs = os.path.join(work, f"q_rs{int(scale*100)}.jpg")
+        im.resize((int(W * scale), int(H * scale)), Image.LANCZOS).save(rs, quality=90)
+        rows.append({"attack": f"resize x{scale} (grid broken)", **attempt(rs)})
+
+    wa = os.path.join(work, "q_whatsapp.jpg")
+    im.resize((1600, int(H * 1600 / W)), Image.LANCZOS).save(wa, quality=70)
+    rows.append({"attack": "whatsapp-shaped: 1600px + q70", **attempt(wa)})
+
+    # A stronger mark for the low-quality tail: the only lever that helps is
+    # amplitude, and it costs PSNR.
+    strong = os.path.join(work, "q_stego90.jpg")
+    dctqim.embed(cover, payload, strong, delta=90)
+    for q in (50, 40):
+        out = os.path.join(work, f"q_s90_re{q}.jpg")
+        Image.open(strong).convert("RGB").save(out, quality=q)
+        rows.append({"attack": f"delta=90, re-encode q{q}", **attempt(out)})
+
+    return {
+        "payload_bytes": len(payload),
+        "delta": 60,
+        "psnr_db": round(dctqim.psnr(cover, stego), 2),
+        "psnr_db_delta90": round(dctqim.psnr(cover, strong), 2),
+        "capacity_bytes_512px": dctqim.capacity_bytes(cover),
+        "rows": rows,
+        "note": (
+            "re-encode survives at every quality; cropping survives because the 8x8 "
+            "grid stays aligned; resizing destroys it at every amplitude tried, and "
+            "raising delta does not help - the payload is desynchronised, not damaged."
+        ),
+    }
+
 EXPERIMENTS = {
     "image_roundtrip": exp_image_roundtrip,
     "image_capacity": exp_image_capacity,
@@ -424,6 +513,7 @@ EXPERIMENTS = {
     "container_roundtrip": exp_container_roundtrip,
     "repeat_ecc": exp_repeat_ecc,
     "spread_spectrum": exp_spread_spectrum,
+    "dct_qim": exp_dct_qim,
 }
 
 

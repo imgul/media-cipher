@@ -4,9 +4,9 @@
     "exact": true,
     "name_preserved": true,
     "wrong_password": "rejected",
-    "psnr_db": 57.94,
+    "psnr_db": 57.93,
     "fill_ratio": 0.2093,
-    "stego_bytes": 249195,
+    "stego_bytes": 249307,
     "cover_bytes": 157211
   },
   "image_capacity": {
@@ -18,7 +18,7 @@
         "fill": 0.05,
         "bpp": 0.1481,
         "payload_kb": 4.6,
-        "psnr_db": 64.12
+        "psnr_db": 64.14
       },
       {
         "fill": 0.1,
@@ -30,19 +30,19 @@
         "fill": 0.25,
         "bpp": 0.7481,
         "payload_kb": 23.4,
-        "psnr_db": 57.14
+        "psnr_db": 57.15
       },
       {
         "fill": 0.5,
         "bpp": 1.4981,
         "payload_kb": 46.8,
-        "psnr_db": 54.13
+        "psnr_db": 54.15
       },
       {
         "fill": 0.9,
         "bpp": 2.6981,
         "payload_kb": 84.3,
-        "psnr_db": 51.59
+        "psnr_db": 51.6
       }
     ]
   },
@@ -67,7 +67,7 @@
       },
       {
         "fill": 0.9,
-        "chi2_p": 0.2907
+        "chi2_p": 0.2176
       }
     ]
   },
@@ -95,7 +95,7 @@
   "audio_roundtrip": {
     "payload_bytes": 10000,
     "exact": true,
-    "snr_db": 93.82,
+    "snr_db": 93.79,
     "fill_ratio": 0.6098,
     "capacity_kb": 16.1
   },
@@ -192,5 +192,80 @@
       }
     ],
     "note": "survival requires ~23 dB SNR; 30 dB (alpha=0.03) leaves 3-4% BER and fails. 23 dB is audible on quiet material."
+  },
+  "dct_qim": {
+    "payload_bytes": 8,
+    "delta": 60,
+    "psnr_db": 51.49,
+    "psnr_db_delta90": 47.91,
+    "capacity_bytes_512px": 4090,
+    "rows": [
+      {
+        "attack": "re-encode q95",
+        "exact": true,
+        "stream_bit_accuracy_pct": 100.0
+      },
+      {
+        "attack": "re-encode q90",
+        "exact": true,
+        "stream_bit_accuracy_pct": 100.0
+      },
+      {
+        "attack": "re-encode q85",
+        "exact": true,
+        "stream_bit_accuracy_pct": 100.0
+      },
+      {
+        "attack": "re-encode q75",
+        "exact": true,
+        "stream_bit_accuracy_pct": 100.0
+      },
+      {
+        "attack": "re-encode q60",
+        "exact": true,
+        "stream_bit_accuracy_pct": 100.0
+      },
+      {
+        "attack": "re-encode q50",
+        "exact": false,
+        "stream_bit_accuracy_pct": 98.2
+      },
+      {
+        "attack": "re-encode q40",
+        "exact": false,
+        "stream_bit_accuracy_pct": 99.1
+      },
+      {
+        "attack": "crop 90% (grid preserved)",
+        "exact": true,
+        "stream_bit_accuracy_pct": 100.0
+      },
+      {
+        "attack": "resize x0.5 (grid broken)",
+        "exact": false,
+        "stream_bit_accuracy_pct": 60.7
+      },
+      {
+        "attack": "resize x0.8 (grid broken)",
+        "exact": false,
+        "stream_bit_accuracy_pct": 60.7
+      },
+      {
+        "attack": "whatsapp-shaped: 1600px + q70",
+        "exact": false,
+        "stream_bit_accuracy_pct": 61.6
+      },
+      {
+        "attack": "delta=90, re-encode q50",
+        "exact": false,
+        "stream_bit_accuracy_pct": 92.9
+      },
+      {
+        "attack": "delta=90, re-encode q40",
+        "exact": false,
+        "stream_bit_accuracy_pct": 85.7
+      }
+    ],
+    "note": "re-encode survives at every quality; cropping survives because the 8x8 grid stays aligned; resizing destroys it at every amplitude tried, and raising delta does not help - the payload is desynchronised, not damaged."
   }
 }
