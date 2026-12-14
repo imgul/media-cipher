@@ -178,6 +178,19 @@ def build_parser() -> argparse.ArgumentParser:
     wm.add_argument("--alpha", type=float, default=None,
                     help="mark amplitude vs peak; 0.12 survives 32k MP3, 0.03 does not")
     wm.add_argument("--rep", type=int, default=16, help="repetitions per bit")
+
+    jq = sub.add_parser(
+        "dctqim",
+        help="QIM in JPEG DCT coefficients: survives re-encoding, not resizing",
+    )
+    jqg = jq.add_mutually_exclusive_group(required=True)
+    jqg.add_argument("--hide", nargs=2, metavar=("COVER_JPG", "OUT_JPG"))
+    jqg.add_argument("--show", metavar="JPG")
+    jq.add_argument("-m", "--message", help="payload for --hide")
+    jq.add_argument("--len", type=int, help="payload length in bytes (optional for --show)")
+    jq.add_argument("--delta", type=float, default=60.0,
+                    help="dequantised step; larger survives harder, lowers PSNR")
+    jq.add_argument("--capacity", action="store_true", help="report capacity and exit")
     return p
 
 
@@ -251,6 +264,31 @@ def main(argv=None) -> int:
             if ch > 1:
                 x = x.reshape(-1, ch).mean(axis=1)
             data = robust.extract(x, args.len, pw, fs, rep=args.rep)
+            sys.stdout.buffer.write(data)
+            return 0
+        if args.cmd == "dctqim":
+            from . import dctqim
+
+            if args.capacity:
+                target = args.hide[0] if args.hide else args.show
+                print(json.dumps({"capacity_bytes": dctqim.capacity_bytes(target)}, indent=2))
+                return 0
+            if args.hide:
+                cover, out = args.hide
+                if args.message is None:
+                    raise SystemExit("--hide needs -m/--message")
+                info = dctqim.embed(cover, args.message.encode(), out, delta=args.delta)
+                info["psnr_db"] = round(dctqim.psnr(cover, out), 2)
+                info["note"] = (
+                    "survives re-encoding and cropping; a resize move_the grid and it "
+                    "is lost - see docs/RESEARCH.md 1.3"
+                )
+                print(json.dumps(info, indent=2))
+                return 0
+            data = dctqim.extract(args.show, args.len, delta=args.delta)
+            if data is None:
+                print("no payload found (wrong delta, or the image was resized)", file=sys.stderr)
+                return 1
             sys.stdout.buffer.write(data)
             return 0
         if args.cmd == "bench":
